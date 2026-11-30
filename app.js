@@ -4,6 +4,7 @@ import { PoiLink } from "./ble.js";
 import { Player, drawStrip, thumbnail } from "./leds.js";
 import { Studio } from "./studio.js";
 import { $, el, fillRange } from "./dom.js";
+import { constellate } from "./constellation.js";
 
 // Settings remembered in localStorage under "poi.*".
 const saved = {
@@ -321,6 +322,8 @@ function showBar(on) {
 $("barToggle").onclick = () => showBar($("ledbar").hidden);
 
 // ---------- Start ----------
+
+document.querySelectorAll(".panel").forEach(constellate);
 
 $("ledCount").value = prefs.leds;
 $("rpm").value = prefs.rpm;
