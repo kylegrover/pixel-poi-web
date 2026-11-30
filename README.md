@@ -65,7 +65,8 @@ Plain ES modules, no build step or dependencies:
 | `leds.js` | Previews: light-trail strip, thumbnails, spinner, LED bar (time-averaged, no jitter) |
 | `dom.js` | Small DOM helpers |
 | `app.js` | Page wiring: connection, slots, sending, settings |
-| `fonts/` | Permanent Marker (Apache 2.0), bundled so nothing loads from elsewhere |
+| `fonts/` | Doto (SIL OFL 1.1), subset to Latin, bundled so nothing loads from elsewhere |
+| `constellation.js`, `icons.js` | Star-chart panel outlines and background, line icons |
 
 Tests run in Node 22:
 

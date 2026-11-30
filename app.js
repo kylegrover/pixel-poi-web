@@ -328,24 +328,6 @@ document.querySelectorAll(".panel").forEach(constellate);
 skyChart($("sky"));
 applyIcons();
 
-// Font trial: ?font=doto, kalam, fredoka, major, marker (or ?font=doto,kalam
-// for title,headings). Remembered until changed.
-const FONTS = {
-  marker: ["Marker", "fonts/PermanentMarker-Regular.ttf", ""],
-  doto: ["Doto", "fonts/try/DotoROND-wght.ttf", "font-weight:900;font-variation-settings:'ROND' 100"],
-  kalam: ["Kalam", "fonts/try/Kalam-Bold.ttf", ""],
-  fredoka: ["Fredoka", "fonts/try/Fredokawdth-wght.ttf", "font-weight:600"],
-  major: ["Major Mono", "fonts/try/MajorMonoDisplay-Regular.ttf", ""],
-};
-const fontParam = new URLSearchParams(location.search).get("font") ?? saved.get("font", null);
-if (fontParam) {
-  saved.set("font", fontParam);
-  const [title, heads = title] = fontParam.split(",").map((f) => FONTS[f] ?? FONTS.marker);
-  const face = ([name, url]) => `@font-face { font-family: "${name}"; src: url(${url}); }`;
-  document.head.append(el("style", { textContent: `${face(title)} ${face(heads)}
-    .brand { font-family: "${title[0]}", var(--hand); ${title[2]} }
-    h2, .tabs [data-src], .drop .big, button.primary { font-family: "${heads[0]}", var(--hand); ${heads[2]} }` }));
-}
 
 $("ledCount").value = prefs.leds;
 $("rpm").value = prefs.rpm;

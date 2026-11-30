@@ -2,9 +2,11 @@
    constellations, with a star at each corner. Patterns always show on black,
    like photos of light. */
 
+/* Doto: a dot-matrix face, so headings look made of LEDs. Subset to Latin. */
 @font-face {
-  font-family: Marker;
-  src: url(fonts/PermanentMarker-Regular.ttf) format("truetype");
+  font-family: Doto;
+  src: url(fonts/Doto.woff2) format("woff2");
+  font-weight: 100 900;
   font-display: swap;
 }
 
@@ -27,7 +29,7 @@
   --glow: 0.6; /* follows the brightness setting */
   --font: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --hand: Marker, "Segoe Print", cursive;
+  --dots: Doto, var(--mono);
   --stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='340' fill='%23fff'%3E%3Ccircle cx='41' cy='61' r='.9' opacity='.7'/%3E%3Ccircle cx='231' cy='24' r='.7' opacity='.6'/%3E%3Ccircle cx='112' cy='245' r='1.1' opacity='.7'/%3E%3Ccircle cx='292' cy='184' r='.8' opacity='.5'/%3E%3Ccircle cx='160' cy='139' r='.6' opacity='.5'/%3E%3Ccircle cx='309' cy='299' r='1' opacity='.6'/%3E%3Ccircle cx='24' cy='214' r='.7' opacity='.5'/%3E%3Ccircle cx='197' cy='316' r='.6' opacity='.4'/%3E%3Ccircle cx='80' cy='150' r='.5' opacity='.4'/%3E%3Ccircle cx='270' cy='100' r='.5' opacity='.4'/%3E%3C/svg%3E");
 }
 
@@ -44,7 +46,7 @@ body {
   font: 15px/1.5 var(--font);
 }
 h1, h2, h3 { margin: 0; font-weight: 400; }
-h2 { font: 21px/1 var(--hand); letter-spacing: 0.02em; }
+h2 { font: 800 22px/1 var(--dots); font-variation-settings: "ROND" 100; letter-spacing: 0.02em; }
 h3 { margin: 20px 0 6px; }
 h3, .label { font: 600 11px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--soft); }
 a { color: var(--cyan); }
@@ -77,8 +79,7 @@ button.primary {
   color: var(--cyan-ink);
   background: var(--cyan);
   border-color: var(--cyan);
-  font: 16px/1.1 var(--hand);
-  letter-spacing: 0.03em;
+  font: 600 15px/1.2 var(--font);
   padding: 7px 16px;
   box-shadow: 0 0 calc(18px * var(--glow)) rgb(127 231 255 / 0.35);
 }
@@ -199,7 +200,8 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none;
   align-items: baseline;
   gap: 10px;
   margin-right: 8px;
-  font: 27px/1 var(--hand);
+  font: 900 30px/1 var(--dots);
+  font-variation-settings: "ROND" 100;
   color: #fff;
   text-shadow: 0 0 calc(14px * var(--glow)) rgb(127 231 255 / 0.5);
 }
@@ -304,7 +306,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none;
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
-  font: 19px var(--hand);
+  font: 600 15px var(--font);
   color: var(--faint);
 }
 .tabs [data-src]:hover:not(:disabled) { color: var(--soft); }
@@ -330,7 +332,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none;
   cursor: pointer;
   text-align: center;
 }
-.drop .big { font: 19px var(--hand); }
+.drop .big { font: 800 20px var(--dots); font-variation-settings: "ROND" 100; }
 .drop:hover, .drop.over { border-color: var(--cyan); background: rgb(127 231 255 / 0.05); }
 .drop input { position: absolute; opacity: 0; pointer-events: none; }
 .sendbar { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding-top: 14px; border-top: 1px dashed var(--line); }
@@ -388,10 +390,10 @@ button.primary .ico { stroke-width: 2; }
   .spin { width: 104px; height: 104px; }
   .cols { grid-template-columns: 1fr; gap: 0; }
   .topbar { flex-wrap: wrap; padding: 14px 12px 6px; gap: 8px; }
-  .brand { font-size: 23px; }
+  .brand { font-size: 25px; }
   .brand small, .status { display: none; }
   .topbar .icon { margin-left: auto; }
   .devices { order: 5; width: 100%; }
-  .tabs [data-src] { font-size: 17px; padding: 4px 6px 6px; }
+  .tabs [data-src] { padding: 4px 6px 6px; }
   .sendbar { position: sticky; bottom: 0; background: var(--card); padding-bottom: 6px; }
 }
