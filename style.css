@@ -82,6 +82,25 @@ input[type="range"] { flex: 1; min-width: 180px; accent-color: var(--accent); }
   border-radius: 6px;
   margin: 8px 0;
 }
+.source.col { flex-direction: column; align-items: stretch; }
+.params { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; }
+.params label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+.params input[type="range"] { min-width: 0; }
+textarea {
+  width: 100%;
+  background: #0d0f13;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  font: 13px/1.45 ui-monospace, Consolas, monospace;
+  resize: vertical;
+}
+code { font: 12px ui-monospace, Consolas, monospace; color: #c9d1e0; }
+.err { color: var(--err); }
+.previews { display: grid; grid-template-columns: 1fr 200px; gap: 12px; align-items: start; }
+.spin { width: 200px; height: 200px; background: #000; border-radius: 50%; border: 1px solid var(--line); }
+@media (max-width: 560px) { .previews { grid-template-columns: 1fr; } .spin { justify-self: center; } }
 progress { width: 100%; accent-color: var(--accent); }
 #log { max-height: 180px; overflow: auto; margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 #log .ok { color: var(--ok); }

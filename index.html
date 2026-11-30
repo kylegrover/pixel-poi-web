@@ -53,13 +53,45 @@
     <h2>Upload a pattern</h2>
     <p class="hint">Each image <b>row is one LED</b> (top row = LED nearest the handle on most builds) and each <b>column is one moment in time</b>; the poi plays it left to right and repeats. Images shorter than the LED count repeat down the poi.</p>
     <div class="tabs">
-      <button data-src="file" class="tab active">From image</button>
+      <button data-src="gen" class="tab active">Generative</button>
+      <button data-src="formula" class="tab">Formula</button>
+      <button data-src="file" class="tab">From image</button>
       <button data-src="solid" class="tab">Solid color</button>
       <button data-src="rainbow" class="tab">Rainbow</button>
       <button data-src="gradient" class="tab">Gradient</button>
       <button data-src="stripes" class="tab">Stripes</button>
     </div>
-    <div class="source" data-src="file">
+    <div class="source col" data-src="gen">
+      <div class="row">
+        <label>Algorithm <select id="genAlgo"></select></label>
+        <label>Palette <select id="genPalette"></select></label>
+        <span id="genCustom" hidden><input type="color" id="genC1" value="#ff00aa"><input type="color" id="genC2" value="#00ccff"><input type="color" id="genC3" value="#ffee00"></span>
+      </div>
+      <p class="hint" id="genDesc"></p>
+      <div id="genParams" class="params"></div>
+      <div class="row">
+        <label>Frames <input type="number" id="genFrames" min="2" max="1600" value="120"></label>
+        <label>Seed <input type="number" id="genSeed" min="1" max="99999" value="1"></label>
+        <button id="genReseed" title="New random seed">🎲 Reseed</button>
+        <label class="small"><input type="checkbox" id="genMirror"> mirror</label>
+        <label class="small"><input type="checkbox" id="genReverse"> flip</label>
+      </div>
+      <div class="row">
+        <button id="genSurprise" class="primary">✨ Surprise me</button>
+        <button id="genCopy" title="Copy this pattern's settings as JSON, to share or save">Copy settings</button>
+        <button id="genPaste">Paste settings</button>
+      </div>
+    </div>
+    <div class="source col" data-src="formula" hidden>
+      <div class="row">
+        <label>Library <select id="formulaPick"></select></label>
+        <label>Frames <input type="number" id="formulaFrames" min="2" max="1600" value="120"></label>
+      </div>
+      <textarea id="formula" spellcheck="false" rows="7"></textarea>
+      <p class="hint">JavaScript returning <code>[r, g, b]</code> (0–255) for each LED and frame. <code>t</code> runs 0→1 through the loop and <code>p</code> 0→1 along the poi (also <code>x y w h</code>). Helpers: <code>sin cos TAU frac clamp smooth tri mix scale add hsv(h,s,v) hexRgb rand(x,y) loopNoise(t,p) pal(name,v)</code>. Ask an agent for one and paste it here. New formulas can also be added to <code>patterns.js</code>.</p>
+      <p class="err small" id="formulaErr"></p>
+    </div>
+    <div class="source" data-src="file" hidden>
       <input type="file" id="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp">
       <label class="small"><input type="checkbox" id="fitHeight" checked> resize height to LED count</label>
     </div>
@@ -83,7 +115,16 @@
       <label>LED count <input type="number" id="ledCount" min="1" max="254" value="25"></label>
       <span class="muted small" id="dims"></span>
     </div>
-    <canvas id="preview" class="preview"></canvas>
+    <div class="previews">
+      <div>
+        <div class="muted small">Pattern (time →, LEDs ↓)</div>
+        <canvas id="preview" class="preview"></canvas>
+      </div>
+      <div>
+        <div class="muted small">Spinning preview <label><input type="checkbox" id="spin" checked> on</label> <label>rpm <input type="number" id="rpm" min="10" max="300" value="70"></label></div>
+        <canvas id="spinCanvas" class="spin" width="360" height="360"></canvas>
+      </div>
+    </div>
     <div class="row">
       <label>Send to bank <select id="upBank"></select></label>
       <label>slot <select id="upSlot"></select></label>

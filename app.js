@@ -2,6 +2,10 @@ import {
   SERVICE_UUID, RX_UUID, TX_UUID, BANKS, SLOTS, MAX_HEIGHT, PIXEL_LIMIT,
   cmd, patternFromRgba, patternRequest, chunks, parseReply,
 } from "./protocol.js";
+import {
+  GENERATORS, PALETTES, defaults, renderGenerator, randomConfig, compileFormula, renderFormula,
+} from "./generators.js";
+import { FORMULAS } from "./patterns.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_BRIGHTNESS = [1, 4, 10, 25, 50, 100];
@@ -210,7 +214,7 @@ $("cycleAll").onclick = () => send(cmd.cycleAll(), "Auto-cycle all banks");
 
 // ---------- Pattern sources ----------
 
-let source = "file";
+let source = "gen";
 let fileImage = null;
 const canvas = $("preview");
 
@@ -223,8 +227,110 @@ for (const tab of document.querySelectorAll(".tab")) {
   };
 }
 for (const el of document.querySelectorAll(".source input, .source select, #ledCount")) {
+  if (el.closest("#genParams")) continue;
   el.addEventListener("input", () => render());
 }
+
+// ---------- Generative ----------
+
+for (const [id, g] of Object.entries(GENERATORS)) $("genAlgo").add(new Option(g.label, id));
+for (const [id, p] of Object.entries(PALETTES)) $("genPalette").add(new Option(p.label, id));
+
+function buildParams(values = {}) {
+  const g = GENERATORS[$("genAlgo").value];
+  $("genDesc").textContent = g.desc;
+  const box = $("genParams");
+  box.replaceChildren();
+  for (const [id, label, min, max, step, def] of g.params) {
+    const wrap = document.createElement("label");
+    const out = document.createElement("span");
+    const input = Object.assign(document.createElement("input"), { type: "range", min, max, step });
+    input.value = values[id] ?? def;
+    input.dataset.id = id;
+    out.textContent = `${label}: ${input.value}`;
+    input.oninput = () => {
+      out.textContent = `${label}: ${input.value}`;
+      render();
+    };
+    wrap.append(out, input);
+    box.append(wrap);
+  }
+}
+
+function genConfig() {
+  const params = {};
+  for (const i of $("genParams").querySelectorAll("input")) params[i.dataset.id] = Number(i.value);
+  return {
+    algo: $("genAlgo").value,
+    palette: $("genPalette").value,
+    custom: [$("genC1").value, $("genC2").value, $("genC3").value],
+    seed: Number($("genSeed").value) || 1,
+    frames: Number($("genFrames").value) || 120,
+    mirror: $("genMirror").checked,
+    reverse: $("genReverse").checked,
+    params,
+  };
+}
+
+function applyConfig(c) {
+  if (!GENERATORS[c.algo]) throw new Error(`unknown algorithm "${c.algo}"`);
+  $("genAlgo").value = c.algo;
+  $("genPalette").value = PALETTES[c.palette] ? c.palette : "rainbow";
+  [$("genC1").value, $("genC2").value, $("genC3").value] = c.custom ?? ["#ff00aa", "#00ccff", "#ffee00"];
+  $("genSeed").value = c.seed ?? 1;
+  $("genFrames").value = c.frames ?? GENERATORS[c.algo].frames;
+  $("genMirror").checked = !!c.mirror;
+  $("genReverse").checked = !!c.reverse;
+  buildParams(c.params ?? {});
+  render();
+}
+
+$("genAlgo").onchange = () => {
+  const g = GENERATORS[$("genAlgo").value];
+  $("genFrames").value = g.frames;
+  if (g.palette) $("genPalette").value = g.palette;
+  buildParams(defaults(g));
+  render();
+};
+$("genPalette").addEventListener("input", () => {
+  $("genCustom").hidden = $("genPalette").value !== "custom";
+});
+$("genReseed").onclick = () => {
+  $("genSeed").value = 1 + Math.floor(Math.random() * 99999);
+  render();
+};
+$("genSurprise").onclick = () => applyConfig(randomConfig(Math.random, Number($("ledCount").value) || 25));
+$("genCopy").onclick = async () => {
+  await navigator.clipboard.writeText(JSON.stringify(genConfig()));
+  log("Pattern settings copied", "ok");
+};
+$("genPaste").onclick = async () => {
+  try {
+    applyConfig(JSON.parse(await navigator.clipboard.readText()));
+    log("Pattern settings pasted", "ok");
+  } catch (e) {
+    log(`Couldn't paste settings: ${e.message}`, "err");
+  }
+};
+
+// ---------- Formula ----------
+
+FORMULAS.forEach((f, i) => $("formulaPick").add(new Option(f.name, i)));
+$("formulaPick").add(new Option("(your own)", "custom"));
+function pickFormula() {
+  const f = FORMULAS[$("formulaPick").value];
+  if (!f) return;
+  $("formula").value = f.code;
+  $("formulaFrames").value = f.frames;
+  render();
+}
+$("formulaPick").onchange = pickFormula;
+let formulaTimer;
+$("formula").oninput = () => {
+  $("formulaPick").value = "custom";
+  clearTimeout(formulaTimer);
+  formulaTimer = setTimeout(render, 250);
+};
 
 $("file").onchange = async () => {
   const f = $("file").files[0];
@@ -260,7 +366,22 @@ function generate(w, h, colorAt) {
 
 function currentImage() {
   const leds = Math.max(1, Math.min(MAX_HEIGHT, Number($("ledCount").value) || 25));
+  const frames = (id) => Math.max(2, Math.min(Number($(id).value) || 120, Math.floor(PIXEL_LIMIT / leds)));
   switch (source) {
+    case "gen": {
+      const c = genConfig();
+      c.frames = frames("genFrames");
+      return toImageData(renderGenerator(c, leds));
+    }
+    case "formula": {
+      $("formulaErr").textContent = "";
+      try {
+        return toImageData(renderFormula(compileFormula($("formula").value), frames("formulaFrames"), leds));
+      } catch (e) {
+        $("formulaErr").textContent = e.message;
+        return null;
+      }
+    }
     case "file": {
       if (!fileImage) return null;
       let w = fileImage.width;
@@ -306,9 +427,17 @@ function currentImage() {
   return null;
 }
 
+const toImageData = (img) => new ImageData(img.data, img.width, img.height);
+
 let image = null;
 function render() {
-  image = currentImage();
+  try {
+    image = currentImage();
+  } catch (e) {
+    image = null;
+    log(e.message, "err");
+  }
+  spinTile = null;
   const ctx = canvas.getContext("2d");
   if (!image) {
     canvas.width = 1;
@@ -431,6 +560,53 @@ $("saveName").onclick = guard(() => {
   return send(cmd.deviceName(v), `Name saved: "${v} Pixel Poi"`);
 });
 
+// ---------- Spinning preview ----------
+// Draws the pattern as a poi would look swung in a circle: LED 0 at the hub
+// end, frames advancing with the angle at the chosen rpm and current speed.
+
+let spinTile = null;
+let spinAngle = 0;
+let lastTime = performance.now();
+const spinCtx = $("spinCanvas").getContext("2d");
+
+function spinFrame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  requestAnimationFrame(spinFrame);
+  if (!$("spin").checked || !image) return;
+  if (!spinTile) {
+    spinTile = { w: image.width, h: image.height, d: image.data };
+    spinCtx.fillStyle = "#000";
+    spinCtx.fillRect(0, 0, 360, 360);
+  }
+  const leds = Number($("ledCount").value) || 25;
+  const fps = Number($("speed").value) || 100;
+  const rpm = Number($("rpm").value) || 70;
+  // fade old light like a long-exposure photo
+  spinCtx.fillStyle = "rgba(0,0,0,0.12)";
+  spinCtx.fillRect(0, 0, 360, 360);
+  const steps = Math.max(1, Math.ceil(fps * dt));
+  const inner = 40, outer = 175;
+  for (let s = 0; s < steps; s++) {
+    spinAngle += ((rpm / 60) * Math.PI * 2 * dt) / steps;
+    spinFrameIndex = (spinFrameIndex + (fps * dt) / steps) % spinTile.w;
+    const fx = Math.floor(spinFrameIndex);
+    const cos = Math.cos(spinAngle), sin = Math.sin(spinAngle);
+    for (let y = 0; y < leds; y++) {
+      const ty = y % spinTile.h;
+      const i = (ty * spinTile.w + fx) * 4;
+      const r = inner + ((outer - inner) * (y + 0.5)) / leds;
+      spinCtx.fillStyle = `rgb(${spinTile.d[i]},${spinTile.d[i + 1]},${spinTile.d[i + 2]})`;
+      spinCtx.fillRect(180 + cos * r - 2, 180 + sin * r - 2, 4, 4);
+    }
+  }
+}
+let spinFrameIndex = 0;
+requestAnimationFrame(spinFrame);
+
 renderPresets();
 renderGrid();
+buildParams(defaults(GENERATORS[$("genAlgo").value]));
+$("genPalette").value = "rainbow";
+pickFormula();
 render();
