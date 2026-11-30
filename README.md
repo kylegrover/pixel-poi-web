@@ -63,8 +63,14 @@ node generators.test.mjs   # every algorithm/palette/LED count, formulas, loop s
 
 Status (2026-11-29): the first version was used on a real poi in Chrome on
 Windows. The restructured UI and generators are browser-tested but not yet
-re-tested on the poi. Not published; licence not chosen. The upstream project
-is GPLv3, and this is an independent implementation of its BLE protocol.
+re-tested on the poi.
+
+## Licence
+
+[GPLv3](LICENSE), the same as Open Pixel Poi. This is an independent
+implementation of the poi's Bluetooth protocol, based on its firmware
+source. Not affiliated with the Open Pixel Poi project; if you build poi,
+consider supporting it via its [store or donation link](https://github.com/Mitchlol/Open-Pixel-Poi).
 
 ## Limits
 
