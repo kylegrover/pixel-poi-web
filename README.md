@@ -54,7 +54,17 @@ also handles sizes the firmware would otherwise misread.
 
 ## Development
 
-Plain ES modules, no build step or dependencies. Tests run in Node 22:
+Plain ES modules, no build step or dependencies:
+
+| File | Role |
+| --- | --- |
+| `protocol.js` | Command bytes, pattern encoding, BLE chunking |
+| `ble.js` | Web Bluetooth link to one or more poi |
+| `generators.js`, `patterns.js` | Generative algorithms, palettes, formula examples |
+| `leds.js` | LED-style previews, thumbnails, header bar and spinner |
+| `app.js` | UI wiring and saved settings |
+
+Tests run in Node 22:
 
 ```sh
 node protocol.test.mjs     # command bytes and firmware packet reassembly
