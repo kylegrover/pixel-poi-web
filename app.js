@@ -39,16 +39,6 @@ function log(msg, kind = "") {
 const guard = (fn) => (...a) => Promise.resolve().then(() => fn(...a)).catch((e) => log(e.message, "err"));
 $("status").onclick = $("openSettings").onclick = () => $("settings").showModal();
 
-// ---------- Theme ----------
-
-function setTheme(name) {
-  document.documentElement.dataset.theme = name;
-  saved.set("theme", name);
-  for (const b of document.querySelectorAll("[data-theme-pick]")) b.classList.toggle("on", b.dataset.themePick === name);
-  player?.restyle();
-}
-for (const b of document.querySelectorAll("[data-theme-pick]")) b.onclick = () => setTheme(b.dataset.themePick);
-
 // ---------- Bluetooth ----------
 
 const link = new PoiLink();
@@ -57,22 +47,44 @@ if (!PoiLink.supported) {
   $("connect").disabled = true;
 }
 
-$("connect").onclick = async () => {
+// Names of poi connected before, so the chooser can list renamed ones too.
+const knownNames = new Set(saved.get("names", []));
+
+async function connect(device, quiet = false) {
+  log(`Connecting to ${device.name ?? "poi"}…`);
   try {
-    const device = await link.choose();
-    log(`Connecting to ${device.name ?? "poi"}…`);
-    const { name, version } = await link.connect(device);
+    const { name, version } = await link.reconnect(device);
+    if (device.name) knownNames.add(device.name);
+    saved.set("names", [...knownNames]);
     log(`Connected to ${name}${version != null ? ` · protocol v${version}` : ""}`, "ok");
+    return true;
   } catch (e) {
-    if (e.name !== "NotFoundError") log(`Couldn't connect: ${e.message}`, "err");
+    log(quiet ? "Ready" : `Couldn't connect: ${e.message}`, quiet ? "" : "err");
+    return false;
   }
-};
+}
+
+// Try poi the browser remembers first; only open the chooser if none answer.
+async function connectFlow(all = false) {
+  if (!all && !link.size) {
+    for (const d of await link.remembered()) if (await connect(d)) return;
+  }
+  try {
+    await connect(await link.choose({ all, names: [...knownNames] }));
+  } catch (e) {
+    if (e.name === "NotFoundError") log("Poi not listed? Try “all devices”.", "warn");
+    else log(`Couldn't open the Bluetooth chooser: ${e.message}`, "err");
+  }
+}
+$("connect").onclick = () => connectFlow();
+$("connectAll").onclick = () => connectFlow(true);
 
 link.addEventListener("change", (e) => {
   if (e.detail) log(e.detail, "warn");
   $("devices").replaceChildren(...[...link.poi].map(([id, p]) =>
     el("span", { className: "chip" }, p.name, el("button", { textContent: "×", title: "Disconnect", onclick: () => link.disconnect(id) }))));
   $("connect").textContent = link.size ? "+ another" : "Connect";
+  $("connectAll").hidden = link.size > 0;
   $("connect").classList.toggle("primary", !link.size);
   document.body.classList.toggle("connected", link.size > 0);
   updateSend();
@@ -259,7 +271,7 @@ $("upload").onclick = guard(sendPattern);
 let liveTimer;
 function scheduleLive() {
   clearTimeout(liveTimer);
-  if (link.size) liveTimer = setTimeout(() => sending || guard(sendPattern)(), 700);
+  if (link.size) liveTimer = setTimeout(() => sending || guard(sendPattern)(), 400);
 }
 $("live").onchange = () => {
   saved.set("live", $("live").checked);
@@ -300,24 +312,29 @@ $("rpm").oninput = () => {
   prefs.rpm = Number($("rpm").value) || 70;
   saved.set("rpm", prefs.rpm);
 };
-$("showBar").onchange = () => {
-  $("ledbar").hidden = !$("showBar").checked;
-  saved.set("showBar", $("showBar").checked);
-};
+function showBar(on) {
+  $("ledbar").hidden = !on;
+  $("barToggle").setAttribute("aria-expanded", on);
+  $("barToggle").title = on ? "Hide the LED strip" : "Show the pattern as an LED strip";
+  saved.set("showBar", on);
+}
+$("barToggle").onclick = () => showBar($("ledbar").hidden);
 
 // ---------- Start ----------
 
 $("ledCount").value = prefs.leds;
 $("rpm").value = prefs.rpm;
 $("live").checked = saved.get("live", false);
-$("showBar").checked = saved.get("showBar", false);
-$("ledbar").hidden = !$("showBar").checked;
+showBar(saved.get("showBar", false));
 levelInputs($("brightnessLevels"), prefs.brightnessLevels, 100);
 levelInputs($("speedLevels"), prefs.speedLevels, 65535);
-setTheme(saved.get("theme", "flyer"));
 buildPresets();
 showBrightness(prefs.brightness);
 showSpeed(prefs.fps);
 buildGrid();
 link.dispatchEvent(new CustomEvent("change"));
 log(PoiLink.supported ? "Ready" : "Design mode: no Bluetooth in this browser");
+// Quietly reconnect to poi this browser already knows.
+if (PoiLink.supported) link.remembered().then(async (devices) => {
+  for (const d of devices) await connect(d, true);
+});

@@ -16,10 +16,37 @@ export class PoiLink extends EventTarget {
     return this.poi.size;
   }
 
-  // The poi doesn't advertise its service and its name is user-set
-  // ("<name> Pixel Poi"), so the browser lists every device.
-  choose() {
-    return navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
+  // The poi doesn't advertise its service UUID, so the chooser can only
+  // filter by name: the default "Open Pixel Poi" plus any names connected
+  // before (renamed poi are "<name> Pixel Poi"). all = list every device.
+  choose({ all = false, names = [] } = {}) {
+    const optionalServices = [SERVICE_UUID];
+    if (all) return navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices });
+    const filters = [{ namePrefix: "Open Pixel" }, ...names.map((name) => ({ name }))];
+    return navigator.bluetooth.requestDevice({ filters, optionalServices });
+  }
+
+  // Poi this site was allowed to use before, if the browser remembers
+  // (getDevices is missing in some Chrome builds).
+  async remembered() {
+    if (typeof navigator.bluetooth?.getDevices !== "function") return [];
+    try {
+      return (await navigator.bluetooth.getDevices()).filter((d) => !this.poi.has(d.id));
+    } catch {
+      return [];
+    }
+  }
+
+  // Connect without the chooser; gives up after `ms` if the poi is off.
+  reconnect(device, ms = 8000) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        device.gatt.disconnect();
+        reject(new Error(`${device.name ?? "poi"} didn't answer; is it on?`));
+      }, ms);
+    });
+    return Promise.race([this.connect(device), timeout]).finally(() => clearTimeout(timer));
   }
 
   async connect(device) {

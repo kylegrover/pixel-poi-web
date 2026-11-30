@@ -1,27 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="flyer">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pixel Poi</title>
 <meta name="description" content="Unofficial browser controller and pattern studio for Open Pixel Poi.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23ff48b0' stroke-width='1.8' stroke-dasharray='1.6 1.5'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%237fe7ff' stroke-width='1.8' stroke-dasharray='1.6 1.5'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/PermanentMarker-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script>document.documentElement.dataset.theme = JSON.parse(localStorage.getItem("poi.theme") || '"flyer"');</script>
 </head>
 <body>
-<canvas id="ledbar" class="ledbar" aria-hidden="true" hidden></canvas>
+<div class="barwrap">
+  <canvas id="ledbar" class="ledbar" aria-hidden="true" hidden></canvas>
+  <button id="barToggle" class="bar-toggle" aria-controls="ledbar" aria-expanded="false" title="Show the pattern as an LED strip">
+    <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</div>
 
 <header class="topbar">
   <h1 class="brand">Pixel Poi <small>pattern studio</small></h1>
   <div id="devices" class="devices"></div>
   <button id="connect" class="primary">Connect</button>
+  <button id="connectAll" class="ghost" title="Poi not in the list? Show every Bluetooth device">all devices</button>
   <button id="status" class="status" title="Show log"></button>
-  <span class="themes" role="group" aria-label="Look">
-    <button data-theme-pick="flyer" title="Flyer look">flyer</button>
-    <button data-theme-pick="night" title="Night look">night</button>
-  </span>
   <button id="openSettings" class="icon" title="Settings" aria-label="Settings">
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="10" r="2"/><circle cx="10" cy="10" r="2"/><circle cx="16" cy="10" r="2"/></g></svg>
   </button>
@@ -145,7 +146,6 @@
       <h3>This page</h3>
       <label class="field">LEDs per poi <input type="number" id="ledCount" min="1" max="254" value="25"></label>
       <label class="field">Preview spin (rpm) <input type="number" id="rpm" min="10" max="300" value="70"></label>
-      <label class="row fine"><input type="checkbox" id="showBar"> LED strip along the top</label>
       <p class="note">Open Pixel Poi boards have 20, 25 or 55 LEDs.</p>
     </section>
     <section>

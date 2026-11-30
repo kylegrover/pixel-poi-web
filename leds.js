@@ -135,11 +135,6 @@ export class Player {
     this.#colors = new Float32Array(leds * 3);
   }
 
-  // Call after the theme changes; the bar's mask uses a theme color.
-  restyle() {
-    this.#bar = null;
-  }
-
   #tick = (now) => {
     requestAnimationFrame(this.#tick);
     const dt = Math.min(0.1, (now - this.#last) / 1000);
