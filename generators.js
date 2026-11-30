@@ -113,10 +113,62 @@ export function fill(w, h, f) {
   return { width: w, height: h, data };
 }
 
-// Each generator: params [id, label, min, max, step, default];
+// Each generator's params are one of:
+//   [id, label, min, max, step, default]      slider
+//   [id, label, "choice", [options...], default index]
+//   [id, label, "color", "#rrggbb"]
 // make({ w, h, p, pal, rand, seed }) returns (x, y) => [r, g, b].
+// usesPalette: false hides the palette picker; framesFor(p) fixes the frame
+// count when the pattern has a natural loop length.
 // "Seamless" ones loop without a visible jump.
 export const GENERATORS = {
+  solid: {
+    label: "Solid",
+    desc: "One color on every LED.",
+    frames: 2,
+    usesPalette: false,
+    framesFor: () => 2,
+    params: [["color", "Color", "color", "#ff0040"]],
+    make: ({ p }) => {
+      const c = hexRgb(p.color);
+      return () => c;
+    },
+  },
+  gradient: {
+    label: "Gradient",
+    desc: "The palette spread along the poi, over time, or diagonally. Seamless with looping palettes.",
+    frames: 90,
+    params: [
+      ["direction", "Direction", "choice", ["Along poi", "Over time", "Diagonal"], 0],
+      ["repeats", "Repeats", 0.5, 6, 0.5, 1],
+    ],
+    framesFor: (p, f) => (p.direction === 0 ? 2 : f),
+    make: ({ w, h, p, pal }) => (x, y) => {
+      const q = h > 1 ? y / (h - 1) : 0, t = x / w;
+      const v = p.direction === 0 ? q : p.direction === 1 ? t : (q + t) / 2;
+      return pal(v * p.repeats);
+    },
+  },
+  stripes: {
+    label: "Stripes",
+    desc: "Two colors in bands: a strobe over time, bands along the poi, or diagonal barber-pole stripes.",
+    frames: 8,
+    usesPalette: false,
+    params: [
+      ["direction", "Direction", "choice", ["Over time", "Along poi", "Diagonal"], 2],
+      ["width", "Stripe width", 1, 30, 1, 4],
+      ["a", "Color A", "color", "#ffffff"],
+      ["b", "Color B", "color", "#ff0040"],
+    ],
+    framesFor: (p) => (p.direction === 1 ? 2 : 2 * p.width),
+    make: ({ p }) => {
+      const a = hexRgb(p.a), b = hexRgb(p.b);
+      return (x, y) => {
+        const k = p.direction === 0 ? x : p.direction === 1 ? y : x + y;
+        return Math.floor(k / p.width) % 2 ? b : a;
+      };
+    },
+  },
   plasma: {
     label: "Plasma",
     desc: "Smooth flowing color waves. Seamless.",
@@ -138,6 +190,7 @@ export const GENERATORS = {
   },
   clouds: {
     label: "Noise clouds",
+    seeded: true,
     desc: "Organic drifting blobs from fractal noise. Seamless.",
     frames: 160,
     params: [
@@ -156,6 +209,7 @@ export const GENERATORS = {
   },
   twinkle: {
     label: "Twinkle",
+    seeded: true,
     desc: "Random sparkles that flash and fade. Seamless.",
     frames: 120,
     palette: "candy",
@@ -188,13 +242,14 @@ export const GENERATORS = {
   },
   comets: {
     label: "Comets",
+    seeded: true,
     desc: "Bright heads with fading tails racing along the poi. Seamless.",
     frames: 120,
     params: [
       ["count", "Comets", 1, 6, 1, 2],
       ["tail", "Tail length", 1, 30, 1, 8],
       ["speed", "Laps per loop", 1, 4, 1, 1],
-      ["bounce", "Bounce (0 = wrap)", 0, 1, 1, 1],
+      ["motion", "Motion", "choice", ["Bounce", "Wrap around"], 0],
     ],
     make: ({ w, h, p, pal, rand }) => {
       const comets = Array.from({ length: p.count }, (_, i) => ({
@@ -207,7 +262,7 @@ export const GENERATORS = {
         for (const m of comets) {
           const ph = frac(m.k * (x / w) + m.off);
           let d;
-          if (p.bounce) {
+          if (p.motion === 0) {
             const pos = tri(ph) * (h - 1);
             const dir = frac(ph) < 0.5 ? 1 : -1;
             d = (pos - y) * dir;
@@ -245,13 +300,14 @@ export const GENERATORS = {
   },
   fire: {
     label: "Fire",
+    seeded: true,
     desc: "Flame simulation rising from one end. Not seamless (fire never repeats).",
     frames: 200,
     palette: "fire",
     params: [
       ["cooling", "Cooling", 20, 100, 1, 55],
       ["sparking", "Sparking", 20, 220, 1, 120],
-      ["fromTip", "Burn from tip", 0, 1, 1, 0],
+      ["base", "Flames start at", "choice", ["First LED", "Last LED"], 0],
     ],
     make: ({ w, h, p, pal, rand }) => {
       const heat = new Float32Array(h);
@@ -265,22 +321,23 @@ export const GENERATORS = {
         }
         if (f >= 0) frames.push(Float32Array.from(heat));
       }
-      return (x, y) => pal(frames[x][p.fromTip ? h - 1 - y : y] / 255);
+      return (x, y) => pal(frames[x][p.base ? h - 1 - y : y] / 255);
     },
   },
   automaton: {
     label: "Cellular automaton",
+    seeded: true,
     desc: "Each frame is the next generation of a 1-D cellular automaton. Try rules 30, 90, 110, 150, 45, 73.",
     frames: 160,
     params: [
       ["rule", "Rule", 0, 255, 1, 30],
-      ["random", "Random start (0 = single dot)", 0, 1, 1, 1],
+      ["start", "Start from", "choice", ["Random cells", "Single dot"], 0],
       ["trail", "Afterglow", 0, 0.95, 0.05, 0.5],
-      ["hueTime", "Color changes over time", 0, 1, 1, 0],
+      ["color", "Color varies", "choice", ["Along poi", "Over time"], 0],
     ],
     make: ({ w, h, p, pal, rand }) => {
       let cells = new Uint8Array(h);
-      if (p.random) for (let i = 0; i < h; i++) cells[i] = rand() < 0.5 ? 1 : 0;
+      if (p.start === 0) for (let i = 0; i < h; i++) cells[i] = rand() < 0.5 ? 1 : 0;
       else cells[Math.floor(h / 2)] = 1;
       const glow = new Float32Array(h);
       const frames = [];
@@ -294,7 +351,7 @@ export const GENERATORS = {
         }
         cells = next;
       }
-      return (x, y) => scale(pal(p.hueTime ? x / w : y / h), frames[x][y]);
+      return (x, y) => scale(pal(p.color ? x / w : y / h), frames[x][y]);
     },
   },
   interference: {
@@ -330,6 +387,7 @@ export const GENERATORS = {
   },
   glitch: {
     label: "Glitch blocks",
+    seeded: true,
     desc: "Random rectangles of color. Wraps in time.",
     frames: 120,
     palette: "synthwave",
@@ -353,8 +411,18 @@ export const GENERATORS = {
   },
 };
 
+export const paramKind = (spec) => (spec[2] === "choice" || spec[2] === "color" ? spec[2] : "range");
+
 export function defaults(g) {
-  return Object.fromEntries(g.params.map(([id, , , , , d]) => [id, d]));
+  return Object.fromEntries(g.params.map((s) => [s[0], s.at(-1)]));
+}
+
+const toHex = (c) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+
+export function framesFor(cfg) {
+  const g = GENERATORS[cfg.algo];
+  const p = { ...defaults(g), ...cfg.params };
+  return g.framesFor ? g.framesFor(p, cfg.frames) : cfg.frames;
 }
 
 // cfg: { algo, palette, custom, seed, frames, mirror, reverse, params }
@@ -362,8 +430,8 @@ export function renderGenerator(cfg, leds) {
   const g = GENERATORS[cfg.algo];
   if (!g) throw new Error(`unknown generator ${cfg.algo}`);
   const h = leds;
-  const w = cfg.frames;
   const p = { ...defaults(g), ...cfg.params };
+  const w = Math.max(2, Math.min(g.framesFor ? g.framesFor(p, cfg.frames) : cfg.frames, Math.floor(40000 / h)));
   const f = g.make({ w, h, p, pal: palette(cfg.palette, cfg.custom), rand: rng(cfg.seed), seed: cfg.seed });
   return fill(w, h, (x, y) => {
     let yy = cfg.reverse ? h - 1 - y : y;
@@ -373,13 +441,19 @@ export function renderGenerator(cfg, leds) {
 }
 
 export function randomConfig(rand = Math.random, leds = 25) {
-  const algos = Object.keys(GENERATORS);
+  const algos = Object.keys(GENERATORS).filter((k) => k !== "solid");
   const pals = Object.keys(PALETTES).filter((k) => k !== "custom");
   const algo = algos[Math.floor(rand() * algos.length)];
   const g = GENERATORS[algo];
   const params = {};
-  for (const [id, , min, max, step] of g.params) {
-    params[id] = Math.min(max, min + Math.round((rand() * (max - min)) / step) * step);
+  for (const s of g.params) {
+    const kind = paramKind(s);
+    if (kind === "choice") params[s[0]] = Math.floor(rand() * s[3].length);
+    else if (kind === "color") params[s[0]] = toHex(hsv(rand(), 0.7 + 0.3 * rand(), 1));
+    else {
+      const [id, , min, max, step] = s;
+      params[id] = Math.min(max, +(min + Math.round((rand() * (max - min)) / step) * step).toFixed(4));
+    }
   }
   const frames = Math.min(Math.floor(40000 / leds), [60, 90, 120, 160, 200][Math.floor(rand() * 5)]);
   return {

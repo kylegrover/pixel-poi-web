@@ -3,23 +3,54 @@ import {
   cmd, patternFromRgba, patternRequest, chunks, parseReply,
 } from "./protocol.js";
 import {
-  GENERATORS, PALETTES, defaults, renderGenerator, randomConfig, compileFormula, renderFormula,
+  GENERATORS, PALETTES, defaults, paramKind, renderGenerator, randomConfig, compileFormula, renderFormula,
 } from "./generators.js";
 import { FORMULAS } from "./patterns.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_BRIGHTNESS = [1, 4, 10, 25, 50, 100];
 const DEFAULT_SPEED = [1, 3, 30, 100, 400, 600];
-const poi = new Map(); // id -> { device, rx, tx }
+const store = {
+  get(key, fallback) {
+    try {
+      const v = JSON.parse(localStorage.getItem(`poi.${key}`));
+      return v ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, v) {
+    localStorage.setItem(`poi.${key}`, JSON.stringify(v));
+  },
+};
+
+// ---------- Log & status ----------
 
 function log(msg, cls = "") {
   const line = document.createElement("div");
   line.textContent = `${new Date().toLocaleTimeString()}  ${msg}`;
   if (cls) line.className = cls;
   $("log").prepend(line);
+  const st = $("status");
+  st.textContent = msg;
+  st.className = `status ${cls}`;
+}
+$("status").onclick = () => $("settings").showModal();
+$("openSettings").onclick = () => $("settings").showModal();
+
+function guard(fn) {
+  return async (...args) => {
+    try {
+      return await fn(...args);
+    } catch (e) {
+      log(e.message, "err");
+    }
+  };
 }
 
 // ---------- Bluetooth ----------
+
+const poi = new Map(); // id -> { device, rx, tx }
 
 if (!navigator.bluetooth) {
   $("unsupported").hidden = false;
@@ -29,7 +60,7 @@ if (!navigator.bluetooth) {
 $("connect").onclick = async () => {
   try {
     // The poi doesn't advertise its service UUID and its name can be changed
-    // ("<name> Pixel Poi"), so list everything; the poi shows as "... Pixel Poi".
+    // ("<name> Pixel Poi"), so list everything.
     const device = await navigator.bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: [SERVICE_UUID],
@@ -59,17 +90,13 @@ async function connect(device) {
     renderDevices();
   }, { once: true });
   renderDevices();
-  const v = await request(poi.get(device.id), cmd.firmwareVersion());
-  log(`Connected to ${device.name ?? "poi"}${v?.ok ? `, firmware protocol v${v.payload[0]}` : ""}`, "ok");
+  const v = await serial(() => request(poi.get(device.id), cmd.firmwareVersion()));
+  log(`Connected to ${device.name ?? "poi"}${v?.ok ? ` (protocol v${v.payload[0]})` : ""}`, "ok");
 }
 
 function renderDevices() {
   const el = $("devices");
   el.replaceChildren();
-  if (!poi.size) {
-    el.innerHTML = '<span class="muted">No poi connected</span>';
-    return;
-  }
   for (const p of poi.values()) {
     const chip = document.createElement("span");
     chip.className = "chip";
@@ -81,7 +108,10 @@ function renderDevices() {
     chip.append(x);
     el.append(chip);
   }
-  $("connect").textContent = "Connect another poi";
+  $("connect").textContent = poi.size ? "+ Poi" : "Connect poi";
+  $("connect").classList.toggle("primary", !poi.size);
+  document.body.classList.toggle("connected", poi.size > 0);
+  updateSendInfo();
 }
 
 let queue = Promise.resolve();
@@ -101,12 +131,9 @@ async function request(p, bytes) {
   }
 }
 
-// Send a short command to every connected poi.
+// Send a short command to every connected poi. Quiet when nothing is connected.
 function send(bytes, label) {
-  if (!poi.size) {
-    log("Connect a poi first", "warn");
-    return Promise.resolve(false);
-  }
+  if (!poi.size) return Promise.resolve(false);
   return serial(async () => {
     let ok = true;
     for (const p of poi.values()) {
@@ -126,112 +153,158 @@ function send(bytes, label) {
   });
 }
 
-function guard(fn) {
-  return (...args) => {
-    try {
-      return fn(...args);
-    } catch (e) {
-      log(e.message, "err");
-    }
-  };
-}
-
 // ---------- Brightness & speed ----------
 
-function presetButtons(container, values, unit, onPick) {
+let brightnessLevels = store.get("brightnessLevels", DEFAULT_BRIGHTNESS);
+let speedLevels = store.get("speedLevels", DEFAULT_SPEED);
+let speedFps = store.get("speed", 100);
+
+function segmented(container, values, unit, onPick) {
   container.replaceChildren();
   values.forEach((v, i) => {
     const b = document.createElement("button");
-    b.textContent = `${i + 1}: ${v}${unit}`;
+    b.textContent = `${v}${unit}`;
+    b.title = `Level ${i + 1} (same as the button)`;
     b.onclick = () => onPick(i, v);
     container.append(b);
   });
 }
+function markSeg(container, value) {
+  for (const b of container.children) b.classList.toggle("active", parseFloat(b.textContent) === value);
+}
 
-let brightnessLevels = load("brightnessLevels", DEFAULT_BRIGHTNESS);
-let speedLevels = load("speedLevels", DEFAULT_SPEED);
+function setBrightnessUi(v) {
+  $("brightness").value = v;
+  $("brightnessOut").value = `${v}%`;
+  markSeg($("brightnessPresets"), v);
+  store.set("brightness", v);
+}
+function setSpeedUi(v) {
+  speedFps = v;
+  $("speed").value = v;
+  $("speedOut").value = `${v} fps`;
+  markSeg($("speedPresets"), v);
+  store.set("speed", v);
+  updateSendInfo();
+}
 
 function renderPresets() {
-  presetButtons($("brightnessPresets"), brightnessLevels, "%", (i, v) => {
-    $("brightness").value = v;
-    $("brightnessOut").value = `${v}%`;
-    send(cmd.brightnessOption(i), `Brightness level ${i + 1} (${v}%)`);
+  segmented($("brightnessPresets"), brightnessLevels, "%", (i, v) => {
+    setBrightnessUi(v);
+    send(cmd.brightnessOption(i), `Brightness ${v}%`);
   });
-  presetButtons($("speedPresets"), speedLevels, " fps", (i, v) => {
-    $("speed").value = v;
-    send(cmd.speedOption(i), `Speed level ${i + 1} (${v} fps)`);
+  segmented($("speedPresets"), speedLevels, "", (i, v) => {
+    setSpeedUi(v);
+    send(cmd.speedOption(i), `Speed ${v} fps`);
   });
+  markSeg($("brightnessPresets"), Number($("brightness").value));
+  markSeg($("speedPresets"), speedFps);
 }
 
 let brightnessTimer;
 $("brightness").oninput = () => {
   const v = Number($("brightness").value);
-  $("brightnessOut").value = `${v}%`;
+  setBrightnessUi(v);
   clearTimeout(brightnessTimer);
   brightnessTimer = setTimeout(() => send(cmd.brightnessPercent(v), `Brightness ${v}%`), 150);
 };
 $("speedSet").onclick = guard(() => {
   const v = Number($("speed").value);
-  return send(cmd.speedFps(v), `Speed ${v} fps`);
+  const bytes = cmd.speedFps(v);
+  setSpeedUi(v);
+  return send(bytes, `Speed ${v} fps`);
 });
 
 // ---------- Slots ----------
+// The poi can't report what's stored, so remember what this browser sent to
+// each slot (thumbnail + how it was made) and let the user reopen it.
+
+let target = store.get("target", { b: 0, s: 0 });
+let slotInfo = store.get("slots", {});
+const slotKey = (b, s) => `${b}-${s}`;
 
 function renderGrid() {
   const grid = $("grid");
   grid.replaceChildren();
+  grid.append(document.createElement("span"));
+  for (let s = 0; s < SLOTS; s++) {
+    const h = document.createElement("span");
+    h.className = "col-head";
+    h.textContent = s + 1;
+    grid.append(h);
+  }
   for (let b = 0; b < BANKS; b++) {
-    const label = document.createElement("div");
-    label.className = "bank";
-    label.textContent = `Bank ${b + 1}`;
+    const label = document.createElement("span");
+    label.className = "row-head";
+    label.textContent = `B${b + 1}`;
     grid.append(label);
     for (let s = 0; s < SLOTS; s++) {
       const btn = document.createElement("button");
+      const info = slotInfo[slotKey(b, s)];
       btn.className = "slot";
-      btn.textContent = s + 1;
-      btn.dataset.bank = b;
-      btn.dataset.slot = s;
+      btn.title = `Bank ${b + 1}, slot ${s + 1}${info ? ` — ${info.name}` : ""}`;
+      if (info?.thumb) btn.style.backgroundImage = `url(${info.thumb})`;
+      else btn.textContent = "·";
+      if (b === target.b && s === target.s) btn.classList.add("active");
       btn.onclick = () => selectSlot(b, s);
       grid.append(btn);
     }
   }
+  const info = slotInfo[slotKey(target.b, target.s)];
+  $("target").textContent = `Bank ${target.b + 1} · Slot ${target.s + 1}`;
+  $("editSlot").hidden = !info?.recipe;
+  updateSendInfo();
 }
 
 async function selectSlot(b, s) {
-  if (!(await send(cmd.bank(b), `Bank ${b + 1}`))) return false;
-  if (!(await send(cmd.slot(s), `Slot ${s + 1}`))) return false;
-  for (const el of document.querySelectorAll(".slot")) {
-    el.classList.toggle("active", Number(el.dataset.bank) === b && Number(el.dataset.slot) === s);
-  }
-  $("selected").textContent = `bank ${b + 1}, slot ${s + 1}`;
-  $("upBank").value = b;
-  $("upSlot").value = s;
-  return true;
+  target = { b, s };
+  store.set("target", target);
+  renderGrid();
+  if (!poi.size) return true;
+  return (await send(cmd.bank(b), `Bank ${b + 1}`)) && (await send(cmd.slot(s), `Showing bank ${b + 1}, slot ${s + 1}`));
 }
 
-$("cycleBank").onclick = () => send(cmd.cycleBank(), "Auto-cycle this bank");
-$("cycleAll").onclick = () => send(cmd.cycleAll(), "Auto-cycle all banks");
+$("cycleBank").onclick = () => send(cmd.cycleBank(), `Cycling bank ${target.b + 1}`);
+$("cycleAll").onclick = () => send(cmd.cycleAll(), "Cycling all banks");
+$("editSlot").onclick = () => {
+  const info = slotInfo[slotKey(target.b, target.s)];
+  if (info?.recipe) loadRecipe(info.recipe);
+};
 
-// ---------- Pattern sources ----------
+// ---------- Pattern studio ----------
 
-let source = "gen";
+let source = store.get("source", "gen");
 let fileImage = null;
-const canvas = $("preview");
 
-for (const tab of document.querySelectorAll(".tab")) {
-  tab.onclick = () => {
-    source = tab.dataset.src;
-    for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t === tab);
-    for (const s of document.querySelectorAll(".source")) s.hidden = s.dataset.src !== source;
+function setSource(src) {
+  source = src;
+  store.set("source", src);
+  for (const b of $("sourceTabs").children) b.classList.toggle("active", b.dataset.src === src);
+  for (const s of document.querySelectorAll(".source")) s.hidden = s.dataset.src !== src;
+  scheduleRender();
+}
+for (const b of $("sourceTabs").children) b.onclick = () => setSource(b.dataset.src);
+
+// One redraw path: any input in the studio schedules a single render next frame.
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
     render();
-  };
+  });
 }
-for (const el of document.querySelectorAll(".source input, .source select, #ledCount")) {
-  if (el.closest("#genParams")) continue;
-  el.addEventListener("input", () => render());
-}
+document.querySelector(".studio").addEventListener("input", (e) => {
+  if (e.target.id === "formula") return; // debounced separately
+  scheduleRender();
+});
+$("ledCount").addEventListener("input", () => {
+  store.set("leds", Number($("ledCount").value));
+  scheduleRender();
+});
 
-// ---------- Generative ----------
+// Generate
 
 for (const [id, g] of Object.entries(GENERATORS)) $("genAlgo").add(new Option(g.label, id));
 for (const [id, p] of Object.entries(PALETTES)) $("genPalette").add(new Option(p.label, id));
@@ -239,27 +312,47 @@ for (const [id, p] of Object.entries(PALETTES)) $("genPalette").add(new Option(p
 function buildParams(values = {}) {
   const g = GENERATORS[$("genAlgo").value];
   $("genDesc").textContent = g.desc;
+  $("genPalette").hidden = g.usesPalette === false;
+  $("genCustom").hidden = g.usesPalette === false || $("genPalette").value !== "custom";
+  $("seedCtl").hidden = !g.seeded;
+  $("framesCtl").hidden = !!g.framesFor;
   const box = $("genParams");
   box.replaceChildren();
-  for (const [id, label, min, max, step, def] of g.params) {
+  for (const spec of g.params) {
+    const [id, label] = spec;
+    const kind = paramKind(spec);
     const wrap = document.createElement("label");
-    const out = document.createElement("span");
-    const input = Object.assign(document.createElement("input"), { type: "range", min, max, step });
-    input.value = values[id] ?? def;
+    wrap.className = `param ${kind}`;
+    const name = document.createElement("span");
+    name.textContent = label;
+    let input;
+    if (kind === "choice") {
+      input = document.createElement("select");
+      spec[3].forEach((opt, i) => input.add(new Option(opt, i)));
+      input.value = values[id] ?? spec[4];
+    } else if (kind === "color") {
+      input = Object.assign(document.createElement("input"), { type: "color", value: values[id] ?? spec[3] });
+    } else {
+      const [, , min, max, step, def] = spec;
+      input = Object.assign(document.createElement("input"), { type: "range", min, max, step });
+      input.value = values[id] ?? def;
+      const out = document.createElement("output");
+      out.value = input.value;
+      input.addEventListener("input", () => (out.value = input.value));
+      name.append(" ", out);
+    }
     input.dataset.id = id;
-    out.textContent = `${label}: ${input.value}`;
-    input.oninput = () => {
-      out.textContent = `${label}: ${input.value}`;
-      render();
-    };
-    wrap.append(out, input);
+    input.dataset.kind = kind;
+    wrap.append(name, input);
     box.append(wrap);
   }
 }
 
 function genConfig() {
   const params = {};
-  for (const i of $("genParams").querySelectorAll("input")) params[i.dataset.id] = Number(i.value);
+  for (const i of $("genParams").querySelectorAll("[data-id]")) {
+    params[i.dataset.id] = i.dataset.kind === "color" ? i.value : Number(i.value);
+  }
   return {
     algo: $("genAlgo").value,
     palette: $("genPalette").value,
@@ -273,7 +366,7 @@ function genConfig() {
 }
 
 function applyConfig(c) {
-  if (!GENERATORS[c.algo]) throw new Error(`unknown algorithm "${c.algo}"`);
+  if (!GENERATORS[c.algo]) throw new Error(`Unknown algorithm "${c.algo}"`);
   $("genAlgo").value = c.algo;
   $("genPalette").value = PALETTES[c.palette] ? c.palette : "rainbow";
   [$("genC1").value, $("genC2").value, $("genC3").value] = c.custom ?? ["#ff00aa", "#00ccff", "#ffee00"];
@@ -282,7 +375,7 @@ function applyConfig(c) {
   $("genMirror").checked = !!c.mirror;
   $("genReverse").checked = !!c.reverse;
   buildParams(c.params ?? {});
-  render();
+  scheduleRender();
 }
 
 $("genAlgo").onchange = () => {
@@ -290,105 +383,120 @@ $("genAlgo").onchange = () => {
   $("genFrames").value = g.frames;
   if (g.palette) $("genPalette").value = g.palette;
   buildParams(defaults(g));
-  render();
 };
 $("genPalette").addEventListener("input", () => {
   $("genCustom").hidden = $("genPalette").value !== "custom";
 });
 $("genReseed").onclick = () => {
   $("genSeed").value = 1 + Math.floor(Math.random() * 99999);
-  render();
+  scheduleRender();
 };
-$("genSurprise").onclick = () => applyConfig(randomConfig(Math.random, Number($("ledCount").value) || 25));
-$("genCopy").onclick = async () => {
+$("genSurprise").onclick = () => applyConfig(randomConfig(Math.random, leds()));
+$("genCopy").onclick = guard(async () => {
   await navigator.clipboard.writeText(JSON.stringify(genConfig()));
   log("Pattern settings copied", "ok");
-};
-$("genPaste").onclick = async () => {
-  try {
-    applyConfig(JSON.parse(await navigator.clipboard.readText()));
-    log("Pattern settings pasted", "ok");
-  } catch (e) {
-    log(`Couldn't paste settings: ${e.message}`, "err");
-  }
-};
+});
+$("genPaste").onclick = guard(async () => {
+  applyConfig(JSON.parse(await navigator.clipboard.readText()));
+  log("Pattern settings pasted", "ok");
+});
 
-// ---------- Formula ----------
+// Code
 
 FORMULAS.forEach((f, i) => $("formulaPick").add(new Option(f.name, i)));
-$("formulaPick").add(new Option("(your own)", "custom"));
+$("formulaPick").add(new Option("Your own…", "custom"));
 function pickFormula() {
   const f = FORMULAS[$("formulaPick").value];
   if (!f) return;
   $("formula").value = f.code;
   $("formulaFrames").value = f.frames;
-  render();
+  scheduleRender();
 }
 $("formulaPick").onchange = pickFormula;
+$("formulaHelp").onclick = () => ($("formulaDoc").hidden = !$("formulaDoc").hidden);
 let formulaTimer;
 $("formula").oninput = () => {
   $("formulaPick").value = "custom";
   clearTimeout(formulaTimer);
-  formulaTimer = setTimeout(render, 250);
+  formulaTimer = setTimeout(scheduleRender, 250);
 };
+
+// Image
 
 $("file").onchange = async () => {
   const f = $("file").files[0];
   if (!f) return;
   try {
     fileImage = await createImageBitmap(f);
-    render();
+    fileImage.name = f.name;
+    scheduleRender();
   } catch {
     log("Couldn't read that image", "err");
   }
 };
 
-const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const hsv = (h, s = 1, v = 1) => {
-  const f = (n) => {
-    const k = (n + h / 60) % 6;
-    return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1))));
-  };
-  return [f(5), f(3), f(1)];
-};
-const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+// Recipes: how a pattern was made, so a slot can be reopened for editing.
 
-function generate(w, h, colorAt) {
-  const data = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const [r, g, b] = colorAt(x, y);
-      data.set([r, g, b, 255], (y * w + x) * 4);
-    }
+function currentRecipe() {
+  if (source === "gen") return { source, config: genConfig() };
+  if (source === "code") return { source, code: $("formula").value, frames: Number($("formulaFrames").value) };
+  return null;
+}
+function recipeName() {
+  if (source === "gen") {
+    const c = genConfig();
+    const g = GENERATORS[c.algo];
+    return g.usesPalette === false ? g.label : `${g.label} · ${PALETTES[c.palette].label}`;
   }
-  return new ImageData(data, w, h);
+  if (source === "code") {
+    const f = FORMULAS[$("formulaPick").value];
+    return f ? f.name : "Custom code";
+  }
+  return fileImage?.name ?? "Image";
+}
+function loadRecipe(r) {
+  if (r.source === "gen") {
+    setSource("gen");
+    applyConfig(r.config);
+  } else if (r.source === "code") {
+    setSource("code");
+    $("formula").value = r.code;
+    $("formulaFrames").value = r.frames;
+    $("formulaPick").value = "custom";
+    scheduleRender();
+  }
 }
 
+// ---------- Rendering ----------
+
+const leds = () => Math.max(1, Math.min(MAX_HEIGHT, Number($("ledCount").value) || 25));
+const toImageData = (img) => new ImageData(img.data, img.width, img.height);
+
 function currentImage() {
-  const leds = Math.max(1, Math.min(MAX_HEIGHT, Number($("ledCount").value) || 25));
-  const frames = (id) => Math.max(2, Math.min(Number($(id).value) || 120, Math.floor(PIXEL_LIMIT / leds)));
+  const n = leds();
+  const frames = (id) => Math.max(2, Math.min(Number($(id).value) || 120, Math.floor(PIXEL_LIMIT / n)));
   switch (source) {
     case "gen": {
       const c = genConfig();
       c.frames = frames("genFrames");
-      return toImageData(renderGenerator(c, leds));
+      return toImageData(renderGenerator(c, n));
     }
-    case "formula": {
+    case "code": {
       $("formulaErr").textContent = "";
       try {
-        return toImageData(renderFormula(compileFormula($("formula").value), frames("formulaFrames"), leds));
+        return toImageData(renderFormula(compileFormula($("formula").value), frames("formulaFrames"), n));
       } catch (e) {
         $("formulaErr").textContent = e.message;
         return null;
       }
     }
-    case "file": {
+    case "image": {
       if (!fileImage) return null;
       let w = fileImage.width;
       let h = fileImage.height;
-      if ($("fitHeight").checked && h !== leds) {
-        w = Math.max(2, Math.round((w * leds) / h));
-        h = leds;
+      if ($("fitHeight").checked && h !== n) {
+        w = Math.max(2, Math.round((w * n) / h));
+        h = n;
       }
       h = Math.min(h, MAX_HEIGHT);
       w = Math.max(2, Math.min(w, Math.floor(PIXEL_LIMIT / h)));
@@ -398,38 +506,12 @@ function currentImage() {
       ctx.drawImage(fileImage, 0, 0, w, h);
       return ctx.getImageData(0, 0, w, h);
     }
-    case "solid": {
-      const c = hex($("solidColor").value);
-      return generate(2, 1, () => c);
-    }
-    case "rainbow": {
-      const n = Math.max(2, Number($("rainbowLen").value) || 90);
-      const dir = $("rainbowDir").value;
-      if (dir === "time") return generate(n, 1, (x) => hsv((360 * x) / n));
-      if (dir === "space") return generate(2, leds, (x, y) => hsv((360 * y) / leds));
-      return generate(n, leds, (x, y) => hsv((360 * (x + y)) / n));
-    }
-    case "gradient": {
-      const a = hex($("gradA").value);
-      const b = hex($("gradB").value);
-      if ($("gradDir").value === "space") return generate(2, leds, (x, y) => mix(a, b, leds > 1 ? y / (leds - 1) : 0));
-      const n = 60;
-      return generate(n, 1, (x) => mix(a, b, 1 - Math.abs((2 * x) / n - 1)));
-    }
-    case "stripes": {
-      const a = hex($("stripeA").value);
-      const b = hex($("stripeB").value);
-      const w = Math.max(1, Number($("stripeW").value) || 4);
-      if ($("stripeDir").value === "time") return generate(Math.max(2, 2 * w), 1, (x) => (x < w ? a : b));
-      return generate(2, Math.min(MAX_HEIGHT, 2 * w), (x, y) => (y < w ? a : b));
-    }
   }
   return null;
 }
 
-const toImageData = (img) => new ImageData(img.data, img.width, img.height);
-
 let image = null;
+let imageVersion = 0;
 function render() {
   try {
     image = currentImage();
@@ -437,31 +519,102 @@ function render() {
     image = null;
     log(e.message, "err");
   }
+  imageVersion++;
   spinTile = null;
+  drawStrip();
+  updateSendInfo();
+  if ($("live").checked) scheduleLive();
+}
+
+// Strip preview: the pattern tiled to the LED count, repeated across the width.
+function drawStrip() {
+  const canvas = $("preview");
   const ctx = canvas.getContext("2d");
   if (!image) {
     canvas.width = 1;
     canvas.height = 1;
-    $("dims").textContent = "";
+    ctx.clearRect(0, 0, 1, 1);
+    $("dims").textContent = source === "image" ? "Choose an image" : "";
     return;
   }
-  const leds = Number($("ledCount").value) || 25;
-  // Preview as it plays: tile vertically to the LED count, show a few repeats across.
-  const reps = Math.max(1, Math.min(4, Math.ceil(120 / image.width)));
-  const w = image.width * reps;
-  const h = Math.max(leds, 1);
+  const n = leds();
+  const reps = Math.max(1, Math.ceil(160 / image.width));
   const tile = new OffscreenCanvas(image.width, image.height);
   tile.getContext("2d").putImageData(image, 0, 0);
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = image.width * reps;
+  canvas.height = n;
   ctx.imageSmoothingEnabled = false;
   for (let x = 0; x < reps; x++) {
-    for (let y = 0; y < h; y += image.height) ctx.drawImage(tile, x * image.width, y);
+    for (let y = 0; y < n; y += image.height) ctx.drawImage(tile, x * image.width, y);
   }
-  $("dims").textContent = `${image.width} frames × ${image.height} LEDs`;
+  const secs = image.width / speedFps;
+  $("dims").textContent = `${image.width} frames × ${image.height} LEDs · loops every ${secs < 1 ? secs.toFixed(2) : secs.toFixed(1)} s at ${speedFps} fps`;
 }
 
-// ---------- Upload ----------
+function thumbnail() {
+  const n = leds();
+  const w = Math.min(image.width, 60);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = n;
+  const tile = new OffscreenCanvas(image.width, image.height);
+  tile.getContext("2d").putImageData(image, 0, 0);
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  for (let y = 0; y < n; y += image.height) ctx.drawImage(tile, 0, 0, w, image.height, 0, y, w, image.height);
+  return c.toDataURL();
+}
+
+// Spinning preview: a simulated long exposure of the poi swung in a circle,
+// LED 0 at the hub, frames advancing at the current speed.
+let spinTile = null;
+let spinAngle = 0;
+let spinFrameIndex = 0;
+let lastTime = performance.now();
+const spinCtx = $("spinCanvas").getContext("2d");
+
+function spinFrame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  requestAnimationFrame(spinFrame);
+  if (!image) return;
+  if (!spinTile) {
+    spinTile = { w: image.width, h: image.height, d: image.data };
+    spinCtx.fillStyle = "#000";
+    spinCtx.fillRect(0, 0, 360, 360);
+  }
+  const n = leds();
+  const rpm = Number($("rpm").value) || 70;
+  spinCtx.fillStyle = "rgba(0,0,0,0.12)";
+  spinCtx.fillRect(0, 0, 360, 360);
+  const steps = Math.max(1, Math.min(60, Math.ceil(speedFps * dt)));
+  const inner = 36, outer = 176;
+  const dotSize = Math.max(2, Math.min(5, 150 / n));
+  for (let s = 0; s < steps; s++) {
+    spinAngle += ((rpm / 60) * Math.PI * 2 * dt) / steps;
+    spinFrameIndex = (spinFrameIndex + (speedFps * dt) / steps) % spinTile.w;
+    const fx = Math.floor(spinFrameIndex);
+    const cos = Math.cos(spinAngle), sin = Math.sin(spinAngle);
+    for (let y = 0; y < n; y++) {
+      const i = ((y % spinTile.h) * spinTile.w + fx) * 4;
+      const r = inner + ((outer - inner) * (y + 0.5)) / n;
+      spinCtx.fillStyle = `rgb(${spinTile.d[i]},${spinTile.d[i + 1]},${spinTile.d[i + 2]})`;
+      spinCtx.fillRect(180 + cos * r - dotSize / 2, 180 + sin * r - dotSize / 2, dotSize, dotSize);
+    }
+  }
+}
+requestAnimationFrame(spinFrame);
+
+// ---------- Sending ----------
+
+function updateSendInfo() {
+  const where = `B${target.b + 1}·S${target.s + 1}`;
+  $("upload").textContent = poi.size ? `Send to ${where}` : `Connect to send`;
+  $("upload").disabled = !image;
+  $("sendInfo").textContent = image
+    ? `${(image.width * image.height * 3 / 1024).toFixed(1)} KB`
+    : "";
+}
 
 async function uploadTo(p, req) {
   const parts = chunks(req);
@@ -477,136 +630,116 @@ async function uploadTo(p, req) {
   }
 }
 
-$("upload").onclick = guard(async () => {
-  if (!image) return log("Pick or make a pattern first", "warn");
-  if (!poi.size) return log("Connect a poi first", "warn");
-  const b = Number($("upBank").value);
-  const s = Number($("upSlot").value);
-  const rgb = patternFromRgba(image.data, image.width, image.height);
-  const req = patternRequest(rgb, image.width, image.height);
-  if (!(await selectSlot(b, s))) return;
-  $("upload").disabled = true;
+let sending = false;
+async function sendPattern() {
+  if (!image) return;
+  if (!poi.size) {
+    $("connect").click();
+    return;
+  }
+  if (sending) return;
+  sending = true;
+  const { b, s } = target;
+  const version = imageVersion;
+  const req = patternRequest(patternFromRgba(image.data, image.width, image.height), image.width, image.height);
+  const name = recipeName();
+  const thumb = thumbnail();
+  const recipe = currentRecipe();
   $("progress").hidden = false;
   $("progress").value = 0;
-  await serial(async () => {
-    for (const p of poi.values()) {
-      try {
-        await uploadTo(p, req);
-        log(`${p.device.name}: uploaded ${image.width}×${image.height} to bank ${b + 1}, slot ${s + 1}`, "ok");
-      } catch (e) {
-        log(`${p.device.name}: upload failed: ${e.message}`, "err");
-      }
-    }
-  });
-  $("upload").disabled = false;
-  $("progress").hidden = true;
-});
-
-function fillSelect(sel, n) {
-  for (let i = 0; i < n; i++) sel.add(new Option(i + 1, i));
-}
-fillSelect($("upBank"), BANKS);
-fillSelect($("upSlot"), SLOTS);
-
-// ---------- Settings ----------
-
-function load(key, fallback) {
   try {
-    const v = JSON.parse(localStorage.getItem(`poi.${key}`));
-    return Array.isArray(v) && v.length === fallback.length ? v : fallback;
-  } catch {
-    return fallback;
+    if (!(await send(cmd.bank(b), `Bank ${b + 1}`)) || !(await send(cmd.slot(s), `Slot ${s + 1}`))) return;
+    let ok = true;
+    await serial(async () => {
+      for (const p of poi.values()) {
+        try {
+          await uploadTo(p, req);
+        } catch (e) {
+          ok = false;
+          log(`${p.device.name}: upload failed: ${e.message}`, "err");
+        }
+      }
+    });
+    if (ok) {
+      slotInfo[slotKey(b, s)] = { name, thumb, recipe };
+      store.set("slots", slotInfo);
+      renderGrid();
+      log(`Sent "${name}" to bank ${b + 1}, slot ${s + 1}`, "ok");
+    }
+  } finally {
+    sending = false;
+    $("progress").hidden = true;
+    // Live mode: if the pattern changed during the upload, send the newest.
+    if ($("live").checked && version !== imageVersion) scheduleLive();
   }
 }
+$("upload").onclick = guard(sendPattern);
+
+let liveTimer;
+function scheduleLive() {
+  if (!poi.size) return;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    if (!sending) guard(sendPattern)();
+  }, 700);
+}
+$("live").onchange = () => {
+  store.set("live", $("live").checked);
+  if ($("live").checked) scheduleLive();
+};
+
+// ---------- Settings dialog ----------
 
 function levelInputs(container, values, min, max) {
   container.replaceChildren();
-  values.forEach((v) => {
-    const i = document.createElement("input");
-    i.type = "number";
-    i.min = min;
-    i.max = max;
-    i.value = v;
-    container.append(i);
-  });
+  for (const v of values) {
+    container.append(Object.assign(document.createElement("input"), { type: "number", min, max, value: v }));
+  }
 }
 const readLevels = (container) => [...container.querySelectorAll("input")].map((i) => Number(i.value));
 
-levelInputs($("brightnessLevels"), brightnessLevels, 1, 100);
-levelInputs($("speedLevels"), speedLevels, 1, 65535);
-
 $("saveBrightnessLevels").onclick = guard(async () => {
   const v = readLevels($("brightnessLevels"));
-  if (await send(cmd.brightnessOptions(v), `Brightness levels saved: ${v.join(", ")}%`)) {
-    brightnessLevels = v;
-    localStorage.setItem("poi.brightnessLevels", JSON.stringify(v));
-    renderPresets();
-  }
+  const bytes = cmd.brightnessOptions(v);
+  brightnessLevels = v;
+  store.set("brightnessLevels", v);
+  renderPresets();
+  if (!(await send(bytes, `Brightness levels saved: ${v.join(", ")}%`))) log("Saved here; connect to save on the poi", "warn");
 });
 $("saveSpeedLevels").onclick = guard(async () => {
   const v = readLevels($("speedLevels"));
-  if (await send(cmd.speedOptions(v), `Speed levels saved: ${v.join(", ")} fps`)) {
-    speedLevels = v;
-    localStorage.setItem("poi.speedLevels", JSON.stringify(v));
-    renderPresets();
-  }
+  const bytes = cmd.speedOptions(v);
+  speedLevels = v;
+  store.set("speedLevels", v);
+  renderPresets();
+  if (!(await send(bytes, `Speed levels saved: ${v.join(", ")} fps`))) log("Saved here; connect to save on the poi", "warn");
 });
-$("saveShuffle").onclick = guard(() => {
+$("saveShuffle").onclick = guard(async () => {
   const v = Number($("shuffle").value);
-  return send(cmd.shuffleSeconds(v), `Auto-cycle: ${v} s per pattern`);
+  if (!(await send(cmd.shuffleSeconds(v), `Cycle time: ${v} s per pattern`))) log("Connect a poi first", "warn");
 });
-$("saveName").onclick = guard(() => {
+$("saveName").onclick = guard(async () => {
   const v = $("name").value.trim();
-  return send(cmd.deviceName(v), `Name saved: "${v} Pixel Poi"`);
+  if (!(await send(cmd.deviceName(v), `Name saved: "${v} Pixel Poi" (shows after a restart)`))) log("Connect a poi first", "warn");
 });
+$("rpm").addEventListener("input", () => store.set("rpm", Number($("rpm").value)));
 
-// ---------- Spinning preview ----------
-// Draws the pattern as a poi would look swung in a circle: LED 0 at the hub
-// end, frames advancing with the angle at the chosen rpm and current speed.
+// ---------- Start ----------
 
-let spinTile = null;
-let spinAngle = 0;
-let lastTime = performance.now();
-const spinCtx = $("spinCanvas").getContext("2d");
-
-function spinFrame(now) {
-  const dt = Math.min(0.1, (now - lastTime) / 1000);
-  lastTime = now;
-  requestAnimationFrame(spinFrame);
-  if (!$("spin").checked || !image) return;
-  if (!spinTile) {
-    spinTile = { w: image.width, h: image.height, d: image.data };
-    spinCtx.fillStyle = "#000";
-    spinCtx.fillRect(0, 0, 360, 360);
-  }
-  const leds = Number($("ledCount").value) || 25;
-  const fps = Number($("speed").value) || 100;
-  const rpm = Number($("rpm").value) || 70;
-  // fade old light like a long-exposure photo
-  spinCtx.fillStyle = "rgba(0,0,0,0.12)";
-  spinCtx.fillRect(0, 0, 360, 360);
-  const steps = Math.max(1, Math.ceil(fps * dt));
-  const inner = 40, outer = 175;
-  for (let s = 0; s < steps; s++) {
-    spinAngle += ((rpm / 60) * Math.PI * 2 * dt) / steps;
-    spinFrameIndex = (spinFrameIndex + (fps * dt) / steps) % spinTile.w;
-    const fx = Math.floor(spinFrameIndex);
-    const cos = Math.cos(spinAngle), sin = Math.sin(spinAngle);
-    for (let y = 0; y < leds; y++) {
-      const ty = y % spinTile.h;
-      const i = (ty * spinTile.w + fx) * 4;
-      const r = inner + ((outer - inner) * (y + 0.5)) / leds;
-      spinCtx.fillStyle = `rgb(${spinTile.d[i]},${spinTile.d[i + 1]},${spinTile.d[i + 2]})`;
-      spinCtx.fillRect(180 + cos * r - 2, 180 + sin * r - 2, 4, 4);
-    }
-  }
-}
-let spinFrameIndex = 0;
-requestAnimationFrame(spinFrame);
-
+$("ledCount").value = store.get("leds", 25);
+$("rpm").value = store.get("rpm", 70);
+$("live").checked = store.get("live", false);
+levelInputs($("brightnessLevels"), brightnessLevels, 1, 100);
+levelInputs($("speedLevels"), speedLevels, 1, 65535);
+setBrightnessUi(store.get("brightness", 25));
+setSpeedUi(speedFps);
+$("brightnessOut").value = `${$("brightness").value}%`;
 renderPresets();
 renderGrid();
-buildParams(defaults(GENERATORS[$("genAlgo").value]));
+renderDevices();
 $("genPalette").value = "rainbow";
+$("genAlgo").value = "plasma";
+buildParams(defaults(GENERATORS[$("genAlgo").value]));
 pickFormula();
-render();
+setSource(source);
+log(navigator.bluetooth ? "Ready. Connect a poi, or design patterns first." : "Design mode (no Bluetooth in this browser)");
