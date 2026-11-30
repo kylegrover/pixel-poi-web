@@ -1,35 +1,40 @@
-# Pixel Poi Control
+# Pixel Poi
 
-An unofficial, single-page browser controller for
-[Open Pixel Poi](https://github.com/Mitchlol/Open-Pixel-Poi), with a clearer
-layout than the stock app. It talks to the poi directly over Web Bluetooth,
-with no server, account or install.
+An unofficial pattern studio and controller for
+[Open Pixel Poi](https://github.com/Mitchlol/Open-Pixel-Poi). It runs entirely
+in the browser and talks to the poi over Web Bluetooth: no server, account or
+install.
 
-- **Slots panel:** a 3 × 5 bank/slot grid. Clicking a slot shows it on the poi
-  and makes it the send target. Thumbnails show what this browser last sent
-  there, and "Edit this pattern" reopens the settings that made it. Brightness
-  and speed use the six button presets or any exact value.
-- **Pattern studio:** a strip preview plus a simulated spinning long exposure.
-  - **Generate:** solid, gradient and stripes, plus generative algorithms
-    (plasma, noise clouds, twinkle, comets, helix, fire, cellular automata,
-    interference, zigzag, glitch). Each has palettes, sliders, seeds,
-    "Surprise me" and copy/paste of settings.
-  - **Code:** formula patterns written in JavaScript (`patterns.js` has a
-    library). An agent can write new ones from a description.
+- **On the poi:** the 3 × 5 bank/slot grid. Clicking a slot shows it on the
+  poi and makes it the send target. Slots show a thumbnail of what this
+  browser last sent there, and **edit** reopens the settings that made it.
+  Brightness and speed use the poi's six button levels or any exact value.
+- **Pattern studio:** a light-trail preview and a simulated spinning long
+  exposure, both smoothed the way your eye blends a fast pattern.
+  - **Generate:** solid, gradient, stripes and generative algorithms (plasma,
+    noise clouds, twinkle, comets, helix, fire, cellular automata,
+    interference, zigzag, glitch), with palettes, sliders, seeds, **surprise
+    me** and copy/paste of settings.
+  - **Code:** patterns written as a short JavaScript formula; `patterns.js`
+    has examples. Agents are good at writing these from a description.
   - **Image:** any picture as a pattern.
-- **Send** to the target slot, or turn on **Live** to resend after each change.
-- **Settings (⚙):** LED count, saved brightness and speed levels, auto-cycle
-  time, name and the log.
-- Connect several poi at once; every command goes to all of them.
+- **Send** to the selected slot, or switch on **live** to resend after every
+  change.
+- Several poi can be connected at once; every command goes to all of them.
+- **⋯** opens settings (LED count, the poi's stored brightness/speed levels,
+  auto-cycle time, name) and the log. The arrow at the top shows the pattern
+  as an LED strip.
 
 ## Use
 
-Needs **Chrome or Edge** on a computer or Android phone (Web Bluetooth isn't
-available in Firefox or on iPhone). Turn the poi on, open the page, click
-**Connect poi** and pick the device named "… Pixel Poi". Close the official
-app first: the poi accepts one connection at a time.
+Needs **Chrome or Edge** on a computer or Android phone. Web Bluetooth isn't
+available in Firefox or on iPhone. Turn the poi on, click **Connect** and
+choose "Open Pixel Poi". If it isn't listed (some systems hide BLE names),
+use **all devices** and pick it by address. Close the official app first: the
+poi accepts one connection at a time. Once allowed, the page reconnects to the
+same poi by itself.
 
-Run it locally (Web Bluetooth needs `localhost` or HTTPS):
+Run locally (Web Bluetooth needs `localhost` or HTTPS):
 
 ```sh
 uv run --no-project python -m http.server 8765 --bind 127.0.0.1
@@ -38,37 +43,36 @@ uv run --no-project python -m http.server 8765 --bind 127.0.0.1
 
 ## Patterns
 
-A pattern is an image: **each row is one LED, each column is one frame**.
-The poi plays the columns left to right and repeats them. Images shorter than
-the LED count repeat down the poi. Limits: height ≤ 254, width × height ≤
-40,000, width ≥ 2.
+A pattern is an image: **each row is one LED, each column one frame**, played
+left to right and repeated. LED 0 is at the handle. Images shorter than the LED
+count repeat down the poi. Limits: height ≤ 254, width × height ≤ 40,000,
+width ≥ 2.
 
 ## Protocol
 
-Commands are written to the Nordic UART-style service
-`6e400001-b5a3-f393-e0a9-e50e24dcca9e` (RX `…0002`, reply read from TX `…0003`)
-as `D0 <code> <payload> D1`. See [`protocol.js`](protocol.js) for the codes.
-They were taken from the firmware's `open_pixel_poi_ble.cpp` (upstream
-`456f0dd`). Large patterns are split into 509–512-byte writes. Unlike the stock app, the splitting
-also handles sizes the firmware would otherwise misread.
+Commands go to the Nordic UART-style service
+`6e400001-b5a3-f393-e0a9-e50e24dcca9e` (write RX `…0002`, read the reply from
+TX `…0003`) as `D0 <code> <payload> D1`; see [`protocol.js`](protocol.js).
+The codes come from the firmware's `open_pixel_poi_ble.cpp` (upstream
+`456f0dd`). Large patterns are split into 509–512-byte writes, sized so the
+firmware never misreads a packet boundary; the stock app can hit that edge case.
 
 ## Development
 
-Plain ES modules, no build step or dependencies:
+Plain ES modules; no build step or dependencies.
 
 | File | Role |
 | --- | --- |
-| `protocol.js` | Command bytes, pattern encoding, BLE chunking |
-| `ble.js` | Web Bluetooth link to one or more poi |
-| `generators.js`, `patterns.js` | Generative algorithms, palettes, formula examples |
-| `studio.js` | Pattern studio: Generate, Code and Image tabs |
-| `leds.js` | Previews: light-trail strip, thumbnails, spinner, LED bar (time-averaged, no jitter) |
-| `dom.js` | Small DOM helpers |
-| `app.js` | Page wiring: connection, slots, sending, settings |
-| `fonts/` | Doto (SIL OFL 1.1), subset to Latin, bundled so nothing loads from elsewhere |
-| `constellation.js`, `icons.js` | Star-chart panel outlines and background, line icons |
+| `index.html`, `style.css` | Page and the night-sky look |
+| `app.js` | Wiring: connection, slots, sending, settings |
+| `studio.js` | Pattern studio tabs |
+| `generators.js`, `patterns.js` | Algorithms, palettes, formula helpers and examples |
+| `leds.js` | Previews, thumbnails, spinner and LED strip |
+| `protocol.js`, `ble.js` | Command bytes and chunking; the Web Bluetooth link |
+| `constellation.js`, `icons.js`, `dom.js` | Star-chart outlines and background, line icons, DOM helpers |
+| `fonts/` | Doto (SIL OFL 1.1), subset to Latin |
 
-Tests run in Node 22:
+Tests (Node 22):
 
 ```sh
 node protocol.test.mjs     # command bytes and firmware packet reassembly
@@ -76,19 +80,21 @@ node generators.test.mjs   # every algorithm/palette/LED count, formulas, loop s
 node leds.test.mjs         # preview frame averaging
 ```
 
-Status (2026-11-29): the first version was used on a real poi in Chrome on
-Windows. The restructured UI and generators are browser-tested but not yet
-re-tested on the poi.
+Status (2026-11-30): the first version controlled a real poi in Chrome on
+Windows. The current UI is browser-tested; uploads from it haven't yet been
+re-checked on hardware.
+
+## Limits
+
+The poi can't report its stored patterns or settings, so slot thumbnails and
+levels show what this browser last sent. Firmware updates still use the
+[official flasher](https://mitchlol.github.io/#openpixelpoi).
 
 ## Licence
 
 [GPLv3](LICENSE), the same as Open Pixel Poi. This is an independent
-implementation of the poi's Bluetooth protocol, based on its firmware
-source. Not affiliated with the Open Pixel Poi project; if you build poi,
+implementation of the poi's Bluetooth protocol, based on its firmware source,
+and isn't affiliated with the Open Pixel Poi project. If you build poi,
 consider supporting it via its [store or donation link](https://github.com/Mitchlol/Open-Pixel-Poi).
-
-## Limits
-
-The poi can't report its stored patterns or settings, so the page can't show
-what's in each slot or the current levels. Firmware updates still use the
-[official flasher](https://mitchlol.github.io/#openpixelpoi).
+The Doto font is © The Doto Project Authors, under the
+[SIL Open Font License](fonts/LICENSE-Doto.txt).
