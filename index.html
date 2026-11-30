@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel Poi Control</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Pixel Poi Control</h1>
+  <div id="devices" class="devices"><span class="muted">No poi connected</span></div>
+  <div class="row">
+    <button id="connect" class="primary">Connect poi</button>
+    <span class="muted small">Pick the device named “… Pixel Poi”. Connect a second poi the same way to control a pair.</span>
+  </div>
+  <p id="unsupported" class="warn" hidden>This browser can't use Bluetooth. Use Chrome or Edge on a computer or Android phone (not iPhone).</p>
+</header>
+
+<main>
+  <section>
+    <h2>Brightness</h2>
+    <div class="row" id="brightnessPresets"></div>
+    <div class="row">
+      <input type="range" id="brightness" min="1" max="100" value="25">
+      <output id="brightnessOut">25%</output>
+    </div>
+    <p class="hint">Presets are the same 6 levels as the button (triple-press-hold). The slider sets any percent. Brighter drains the battery faster; on low battery the poi caps itself at 10%.</p>
+  </section>
+
+  <section>
+    <h2>Speed</h2>
+    <div class="row" id="speedPresets"></div>
+    <div class="row">
+      <label>Frames per second <input type="number" id="speed" min="1" max="2000" value="100"></label>
+      <button id="speedSet">Set</button>
+    </div>
+    <p class="hint">Each column of a pattern image is one frame.</p>
+  </section>
+
+  <section>
+    <h2>Pattern slots</h2>
+    <p class="hint">Click a slot to show it. The poi has 3 banks of 5 slots. You can't read patterns back from the poi, so this grid shows positions, not contents.</p>
+    <div id="grid" class="grid"></div>
+    <div class="row">
+      <button id="cycleBank">Auto-cycle this bank</button>
+      <button id="cycleAll">Auto-cycle all banks</button>
+    </div>
+    <p class="muted small">Selected: <b id="selected">none yet</b></p>
+  </section>
+
+  <section>
+    <h2>Upload a pattern</h2>
+    <p class="hint">Each image <b>row is one LED</b> (top row = LED nearest the handle on most builds) and each <b>column is one moment in time</b>; the poi plays it left to right and repeats. Images shorter than the LED count repeat down the poi.</p>
+    <div class="tabs">
+      <button data-src="file" class="tab active">From image</button>
+      <button data-src="solid" class="tab">Solid color</button>
+      <button data-src="rainbow" class="tab">Rainbow</button>
+      <button data-src="gradient" class="tab">Gradient</button>
+      <button data-src="stripes" class="tab">Stripes</button>
+    </div>
+    <div class="source" data-src="file">
+      <input type="file" id="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp">
+      <label class="small"><input type="checkbox" id="fitHeight" checked> resize height to LED count</label>
+    </div>
+    <div class="source" data-src="solid" hidden>
+      <input type="color" id="solidColor" value="#ff0040">
+    </div>
+    <div class="source" data-src="rainbow" hidden>
+      <label>Direction <select id="rainbowDir"><option value="time">changes over time</option><option value="space">along the poi</option><option value="diagonal">diagonal</option></select></label>
+      <label>Length <input type="number" id="rainbowLen" min="2" max="360" value="90"></label>
+    </div>
+    <div class="source" data-src="gradient" hidden>
+      <input type="color" id="gradA" value="#ff00ff"> → <input type="color" id="gradB" value="#00ffff">
+      <label>Direction <select id="gradDir"><option value="space">along the poi</option><option value="time">over time (bounces)</option></select></label>
+    </div>
+    <div class="source" data-src="stripes" hidden>
+      <input type="color" id="stripeA" value="#ffffff"> / <input type="color" id="stripeB" value="#000000">
+      <label>Stripe width <input type="number" id="stripeW" min="1" max="50" value="4"></label>
+      <label>Direction <select id="stripeDir"><option value="time">strobe over time</option><option value="space">bands along the poi</option></select></label>
+    </div>
+    <div class="row">
+      <label>LED count <input type="number" id="ledCount" min="1" max="254" value="25"></label>
+      <span class="muted small" id="dims"></span>
+    </div>
+    <canvas id="preview" class="preview"></canvas>
+    <div class="row">
+      <label>Send to bank <select id="upBank"></select></label>
+      <label>slot <select id="upSlot"></select></label>
+      <button id="upload" class="primary">Upload</button>
+    </div>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <p class="hint">Uploading replaces whatever is in that slot on every connected poi.</p>
+  </section>
+
+  <details>
+    <summary>Device settings</summary>
+    <p class="hint">These are saved on the poi and kept until its firmware is erased. The poi can't report its current values, so these fields start at firmware defaults.</p>
+    <h3>Brightness levels (%, button and presets)</h3>
+    <div class="row" id="brightnessLevels"></div>
+    <button id="saveBrightnessLevels">Save brightness levels</button>
+    <h3>Speed levels (frames per second)</h3>
+    <div class="row" id="speedLevels"></div>
+    <button id="saveSpeedLevels">Save speed levels</button>
+    <h3>Auto-cycle</h3>
+    <label>Seconds per pattern <input type="number" id="shuffle" min="1" max="255" value="10"></label>
+    <button id="saveShuffle">Save</button>
+    <h3>Name</h3>
+    <label>Name (" Pixel Poi" is added) <input type="text" id="name" maxlength="15" placeholder="Open"></label>
+    <button id="saveName">Save name</button>
+    <p class="hint">A new name shows up after the poi restarts.</p>
+  </details>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<footer class="muted small">
+  Unofficial controller for <a href="https://github.com/Mitchlol/Open-Pixel-Poi">Open Pixel Poi</a>. Uses the poi's Bluetooth commands; runs entirely in your browser.
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
