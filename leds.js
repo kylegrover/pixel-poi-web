@@ -167,7 +167,7 @@ export class Player {
   };
 
   // The exposure is a float buffer of light: each refresh it fades (about
-  // 70% per revolution, so the whole circle stays visible) and the LEDs are
+  // 80% per revolution, so the whole circle stays visible) and the LEDs are
   // stamped along the arc they swept, as soft anti-aliased dots.
   #drawSpin(start, span, dt, rpm) {
     const canvas = this.spin;
@@ -177,7 +177,7 @@ export class Player {
     }
     const size = canvas.width;
     const { light, image, buf } = this.#exposure;
-    const keep = 0.3 ** ((dt * rpm) / 60);
+    const keep = 0.2 ** ((dt * rpm) / 60);
     for (let i = 0; i < light.length; i++) light[i] *= keep;
     const tl = this.#timeline;
     if (tl) {
