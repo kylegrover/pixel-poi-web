@@ -61,14 +61,18 @@ Plain ES modules, no build step or dependencies:
 | `protocol.js` | Command bytes, pattern encoding, BLE chunking |
 | `ble.js` | Web Bluetooth link to one or more poi |
 | `generators.js`, `patterns.js` | Generative algorithms, palettes, formula examples |
-| `leds.js` | LED-style previews, thumbnails, header bar and spinner |
-| `app.js` | UI wiring and saved settings |
+| `studio.js` | Pattern studio: Generate, Code and Image tabs |
+| `leds.js` | Previews: light-trail strip, thumbnails, spinner, LED bar (time-averaged, no jitter) |
+| `dom.js` | Small DOM helpers |
+| `app.js` | Page wiring: connection, slots, sending, settings |
+| `fonts/` | Permanent Marker (Apache 2.0), bundled so nothing loads from elsewhere |
 
 Tests run in Node 22:
 
 ```sh
 node protocol.test.mjs     # command bytes and firmware packet reassembly
 node generators.test.mjs   # every algorithm/palette/LED count, formulas, loop seams
+node leds.test.mjs         # preview frame averaging
 ```
 
 Status (2026-11-29): the first version was used on a real poi in Chrome on

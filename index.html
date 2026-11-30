@@ -1,24 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="flyer">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
 <title>Pixel Poi</title>
 <meta name="description" content="Unofficial browser controller and pattern studio for Open Pixel Poi.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23ff4fa3' stroke-width='1.6' stroke-dasharray='1.6 1.5'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23ff48b0' stroke-width='1.8' stroke-dasharray='1.6 1.5'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/PermanentMarker-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = JSON.parse(localStorage.getItem("poi.theme") || '"flyer"');</script>
 </head>
 <body>
-<canvas id="ledbar" class="ledbar" aria-hidden="true"></canvas>
+<canvas id="ledbar" class="ledbar" aria-hidden="true" hidden></canvas>
 
 <header class="topbar">
-  <h1 class="brand"><span class="dot"></span>Pixel Poi</h1>
+  <h1 class="brand">Pixel Poi <small>pattern studio</small></h1>
   <div id="devices" class="devices"></div>
   <button id="connect" class="primary">Connect</button>
   <button id="status" class="status" title="Show log"></button>
+  <span class="themes" role="group" aria-label="Look">
+    <button data-theme-pick="flyer" title="Flyer look">flyer</button>
+    <button data-theme-pick="night" title="Night look">night</button>
+  </span>
   <button id="openSettings" class="icon" title="Settings" aria-label="Settings">
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="5" cy="5" r="1.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="15" cy="5" r="1.6"/><circle cx="5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15" cy="10" r="1.6"/><circle cx="5" cy="15" r="1.6"/><circle cx="10" cy="15" r="1.6"/><circle cx="15" cy="15" r="1.6"/></g></svg>
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="10" r="2"/><circle cx="10" cy="10" r="2"/><circle cx="16" cy="10" r="2"/></g></svg>
   </button>
 </header>
 <p id="unsupported" class="banner" hidden>No Bluetooth in this browser. Use Chrome or Edge on a computer or Android to connect. Designing still works.</p>
@@ -27,35 +32,35 @@
   <aside class="panel deck">
     <header class="head">
       <h2>On the poi</h2>
-      <span id="target" class="muted"></span>
+      <span id="target" class="note"></span>
     </header>
-    <div id="grid" class="grid" role="grid" aria-label="Pattern slots"></div>
+    <div id="grid" class="grid" aria-label="Pattern slots"></div>
     <div class="row">
-      <button id="cycleBank" class="ghost">Cycle bank</button>
-      <button id="cycleAll" class="ghost">Cycle all</button>
+      <button id="cycleBank" class="ghost">cycle bank</button>
+      <button id="cycleAll" class="ghost">cycle all</button>
       <span class="spacer"></span>
-      <button id="editSlot" class="ghost" hidden>Edit</button>
+      <button id="editSlot" class="ghost" hidden>edit</button>
     </div>
 
     <label class="meter">
-      <span class="meter-head"><span>Brightness</span><output id="brightnessOut"></output></span>
-      <input type="range" id="brightness" class="leds" min="1" max="100" value="25">
+      <span class="meter-head"><span class="label">Brightness</span><output id="brightnessOut"></output></span>
+      <input type="range" id="brightness" min="1" max="100" value="25">
     </label>
     <div class="seg" id="brightnessPresets"></div>
 
-    <label class="meter">
-      <span class="meter-head"><span>Speed</span>
+    <div class="meter">
+      <span class="meter-head"><span class="label">Speed</span>
         <span><input type="number" id="speed" class="inline-num" min="1" max="2000" value="100" aria-label="Frames per second"> fps</span>
       </span>
-    </label>
+    </div>
     <div class="seg" id="speedPresets"></div>
   </aside>
 
   <section class="panel studio">
     <div class="previews">
-      <figure class="strip-fig">
+      <figure class="photo">
         <canvas id="preview" class="strip"></canvas>
-        <figcaption id="dims" class="muted"></figcaption>
+        <figcaption id="dims" class="note"></figcaption>
       </figure>
       <canvas id="spinCanvas" class="spin" title="Long exposure while spinning"></canvas>
     </div>
@@ -65,64 +70,65 @@
       <button data-src="code">Code</button>
       <button data-src="image">Image</button>
       <span class="spacer"></span>
-      <button id="genSurprise" class="ghost" title="Random algorithm, palette and settings">Surprise me</button>
+      <button id="genSurprise" class="ghost" title="Random algorithm, palette and settings">surprise me</button>
     </nav>
 
-    <div class="source" data-src="gen">
-      <div class="row">
-        <select id="genAlgo" aria-label="Algorithm"></select>
-        <span id="genDesc" class="muted small"></span>
+    <div id="sources">
+      <div class="source" data-src="gen">
+        <div class="row">
+          <select id="genAlgo" aria-label="Algorithm"></select>
+          <span id="genDesc" class="note"></span>
+        </div>
+        <div id="palettes" class="palettes" role="radiogroup" aria-label="Palette"></div>
+        <div id="genCustom" class="row" hidden>
+          <input type="color" id="genC1" value="#ff00aa" aria-label="Color 1">
+          <input type="color" id="genC2" value="#00ccff" aria-label="Color 2">
+          <input type="color" id="genC3" value="#ffee00" aria-label="Color 3">
+        </div>
+        <div id="genParams" class="params"></div>
+        <div class="row fine">
+          <span id="seedCtl" class="row"><label>seed <input type="number" id="genSeed" min="1" max="99999" value="1"></label>
+            <button id="genReseed" class="ghost" title="New random variation">reroll</button></span>
+          <label id="framesCtl">frames <input type="number" id="genFrames" min="2" max="1600" value="120"></label>
+          <label><input type="checkbox" id="genMirror"> mirror</label>
+          <label><input type="checkbox" id="genReverse"> flip</label>
+          <span class="spacer"></span>
+          <button id="genCopy" class="ghost" title="Copy these settings as text">copy</button>
+          <button id="genPaste" class="ghost" title="Paste settings">paste</button>
+        </div>
       </div>
-      <div id="palettes" class="palettes" role="radiogroup" aria-label="Palette"></div>
-      <div id="genCustom" class="row" hidden>
-        <input type="color" id="genC1" value="#ff00aa" aria-label="Color 1">
-        <input type="color" id="genC2" value="#00ccff" aria-label="Color 2">
-        <input type="color" id="genC3" value="#ffee00" aria-label="Color 3">
-      </div>
-      <div id="genParams" class="params"></div>
-      <div class="row fine">
-        <span id="seedCtl" class="row"><label>Seed <input type="number" id="genSeed" min="1" max="99999" value="1"></label>
-          <button id="genReseed" class="ghost" title="New random variation">Reroll</button></span>
-        <label id="framesCtl">Frames <input type="number" id="genFrames" min="2" max="1600" value="120"></label>
-        <label><input type="checkbox" id="genMirror"> Mirror</label>
-        <label><input type="checkbox" id="genReverse"> Flip</label>
-        <span class="spacer"></span>
-        <button id="genCopy" class="ghost" title="Copy these settings as text">Copy</button>
-        <button id="genPaste" class="ghost" title="Paste settings">Paste</button>
-      </div>
-    </div>
 
-    <div class="source" data-src="code" hidden>
-      <div class="row">
-        <select id="formulaPick" aria-label="Examples"></select>
-        <label class="fine">Frames <input type="number" id="formulaFrames" min="2" max="1600" value="120"></label>
-        <span class="spacer"></span>
-        <button id="formulaHelp" class="ghost">Reference</button>
+      <div class="source" data-src="code" hidden>
+        <div class="row">
+          <select id="formulaPick" aria-label="Examples"></select>
+          <label class="fine">frames <input type="number" id="formulaFrames" min="2" max="1600" value="120"></label>
+          <span class="spacer"></span>
+          <button id="formulaHelp" class="ghost">reference</button>
+        </div>
+        <div class="note" id="formulaDoc" hidden>
+          Runs per LED per frame and returns <code>[r, g, b]</code> (0–255).
+          <code>t</code> 0→1 through the loop, <code>p</code> 0→1 from handle to tip, <code>x y</code> frame and LED, <code>w h</code> frames and LEDs.
+          Helpers: <code>sin cos abs pow exp TAU frac clamp smooth tri mix(a,b,k) scale(c,k) add(a,b) hsv(h,s,v) hexRgb("#…") rand(x,y) loopNoise(t,p) pal("ocean",v)</code>.
+          Whole multiples of <code>TAU*t</code> loop seamlessly. Agents can write these too.
+        </div>
+        <textarea id="formula" spellcheck="false" rows="7" aria-label="Pattern code"></textarea>
+        <p class="err" id="formulaErr"></p>
       </div>
-      <div class="hint" id="formulaDoc" hidden>
-        Runs per LED per frame and returns <code>[r, g, b]</code> (0–255).
-        <code>t</code> 0→1 through the loop, <code>p</code> 0→1 from handle to tip, <code>x y</code> frame and LED, <code>w h</code> frames and LEDs.
-        Helpers: <code>sin cos abs pow exp TAU frac clamp smooth tri mix(a,b,k) scale(c,k) add(a,b) hsv(h,s,v) hexRgb("#…") rand(x,y) loopNoise(t,p) pal("ocean",v)</code>.
-        Whole multiples of <code>TAU*t</code> loop seamlessly. Agents can write these too.
-      </div>
-      <textarea id="formula" spellcheck="false" rows="7" aria-label="Pattern code"></textarea>
-      <p class="err small" id="formulaErr"></p>
-    </div>
 
-    <div class="source" data-src="image" hidden>
-      <label class="drop" id="drop">
-        <input type="file" id="file" accept="image/*">
-        <span id="dropText">Drop an image or click to choose</span>
-        <span class="muted small">Rows are LEDs, columns are frames, played left to right.</span>
-      </label>
-      <label class="row fine"><input type="checkbox" id="fitHeight" checked> Scale to LED count</label>
+      <div class="source" data-src="image" hidden>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*">
+          <span id="dropText" class="big">Drop an image here, or click</span>
+          <span class="note">Rows are LEDs, columns are frames, played left to right.</span>
+        </label>
+        <label class="row fine"><input type="checkbox" id="fitHeight" checked> scale to LED count</label>
+      </div>
     </div>
 
     <footer class="sendbar">
       <label class="toggle" title="Resend to the slot after every change">
-        <input type="checkbox" id="live"><span></span> Live
+        <input type="checkbox" id="live"><span></span> live
       </label>
-      <span id="sendInfo" class="muted small"></span>
       <span class="spacer"></span>
       <button id="upload" class="primary send">Send</button>
     </footer>
@@ -139,22 +145,23 @@
       <h3>This page</h3>
       <label class="field">LEDs per poi <input type="number" id="ledCount" min="1" max="254" value="25"></label>
       <label class="field">Preview spin (rpm) <input type="number" id="rpm" min="10" max="300" value="70"></label>
-      <p class="hint">Open Pixel Poi boards have 20, 25 or 55 LEDs.</p>
+      <label class="row fine"><input type="checkbox" id="showBar"> LED strip along the top</label>
+      <p class="note">Open Pixel Poi boards have 20, 25 or 55 LEDs.</p>
     </section>
     <section>
       <h3>Stored on the poi</h3>
-      <p class="hint">The poi can't report these; fields show defaults or what this browser last saved.</p>
+      <p class="note">The poi can't report these; fields show defaults or what this browser last saved.</p>
       <div class="field">Brightness levels (%) <div class="levels" id="brightnessLevels"></div></div>
-      <button id="saveBrightnessLevels" class="ghost">Save brightness levels</button>
+      <button id="saveBrightnessLevels" class="ghost">save brightness levels</button>
       <div class="field">Speed levels (fps) <div class="levels" id="speedLevels"></div></div>
-      <button id="saveSpeedLevels" class="ghost">Save speed levels</button>
-      <div class="field">Cycle time (s per pattern) <span class="row"><input type="number" id="shuffle" min="1" max="255" value="10"><button id="saveShuffle" class="ghost">Save</button></span></div>
-      <div class="field">Name <span class="row"><input type="text" id="name" maxlength="15" placeholder="Open"><span class="muted">Pixel Poi</span><button id="saveName" class="ghost">Save</button></span></div>
+      <button id="saveSpeedLevels" class="ghost">save speed levels</button>
+      <div class="field">Cycle time (s per pattern) <span class="row"><input type="number" id="shuffle" min="1" max="255" value="10"><button id="saveShuffle" class="ghost">save</button></span></div>
+      <div class="field">Name <span class="row"><input type="text" id="name" maxlength="15" placeholder="Open"><span>Pixel Poi</span><button id="saveName" class="ghost">save</button></span></div>
     </section>
   </div>
   <h3>Log</h3>
   <pre id="log"></pre>
-  <p class="muted small">Unofficial controller for <a href="https://github.com/Mitchlol/Open-Pixel-Poi">Open Pixel Poi</a>. Runs in your browser over Bluetooth; nothing is uploaded anywhere. <a href="https://github.com/kylegrover/pixel-poi-web">Source</a>.</p>
+  <p class="note">Unofficial controller for <a href="https://github.com/Mitchlol/Open-Pixel-Poi">Open Pixel Poi</a>. Runs in your browser over Bluetooth; nothing is uploaded anywhere. <a href="https://github.com/kylegrover/pixel-poi-web">Source</a>.</p>
 </dialog>
 
 <script type="module" src="app.js"></script>
