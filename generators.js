@@ -486,8 +486,43 @@ export const HELPERS = {
 export function compileFormula(src) {
   const body = /\breturn\b/.test(src) ? src : `return (${src});`;
   const names = Object.keys(HELPERS);
-  // eslint-disable-next-line no-new-func
-  return new Function(...names, `"use strict"; return (t, p, x, y, w, h) => {\n${body}\n};`)(...Object.values(HELPERS));
+  const factory = `"use strict"; return (t, p, x, y, w, h) => {\n${body}\n};`;
+  try {
+    // eslint-disable-next-line no-new-func
+    return new Function(...names, factory)(...Object.values(HELPERS));
+  } catch (e) {
+    // A Content-Security-Policy without 'unsafe-eval' blocks new Function
+    // (EvalError). If the page allows inline scripts, compile there instead.
+    if (e instanceof EvalError && typeof document !== "undefined") return compileInline(names, factory);
+    throw e;
+  }
+}
+
+// Compile by running an inline <script>, which defines the factory on a
+// temporary global. Syntax errors surface as a window "error" event, so
+// catch that and rethrow it here.
+function compileInline(names, factory) {
+  const key = `__poiFormula${Math.random().toString(36).slice(2)}`;
+  let failure = null;
+  const onError = (ev) => {
+    const msg = String(ev.error?.message ?? ev.message).replace(/^(Uncaught )?(SyntaxError: )?(Failed to execute .*?: )?/, "");
+    failure = new SyntaxError(msg);
+    ev.preventDefault();
+  };
+  const script = document.createElement("script");
+  script.textContent = `window.${key} = function (${names.join(", ")}) {\n${factory}\n};`;
+  window.addEventListener("error", onError);
+  try {
+    document.head.append(script);
+  } finally {
+    window.removeEventListener("error", onError);
+    script.remove();
+  }
+  const make = window[key];
+  delete window[key];
+  if (failure) throw failure;
+  if (typeof make !== "function") throw new Error("This page's security policy blocks running pattern code.");
+  return make(...Object.values(HELPERS));
 }
 
 export function renderFormula(fn, frames, leds) {
