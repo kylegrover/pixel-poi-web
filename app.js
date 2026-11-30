@@ -4,7 +4,8 @@ import { PoiLink } from "./ble.js";
 import { Player, drawStrip, thumbnail } from "./leds.js";
 import { Studio } from "./studio.js";
 import { $, el, fillRange } from "./dom.js";
-import { constellate } from "./constellation.js";
+import { constellate, skyChart } from "./constellation.js";
+import { applyIcons } from "./icons.js";
 
 // Settings remembered in localStorage under "poi.*".
 const saved = {
@@ -84,7 +85,7 @@ link.addEventListener("change", (e) => {
   if (e.detail) log(e.detail, "warn");
   $("devices").replaceChildren(...[...link.poi].map(([id, p]) =>
     el("span", { className: "chip" }, p.name, el("button", { textContent: "×", title: "Disconnect", onclick: () => link.disconnect(id) }))));
-  $("connect").textContent = link.size ? "+ another" : "Connect";
+  $("connect").lastElementChild.textContent = link.size ? "+ another" : "Connect";
   $("connectAll").hidden = link.size > 0;
   $("connect").classList.toggle("primary", !link.size);
   document.body.classList.toggle("connected", link.size > 0);
@@ -235,7 +236,7 @@ let sending = false;
 
 function updateSend() {
   const btn = $("upload");
-  btn.textContent = sending ? "Sending…" : link.size ? `Send to ${targetLabel(prefs.target)}` : "Connect to send";
+  btn.lastElementChild.textContent = sending ? "Sending…" : link.size ? `Send to ${targetLabel(prefs.target)}` : "Connect to send";
   btn.disabled = !studio.image || sending;
 }
 
@@ -324,6 +325,27 @@ $("barToggle").onclick = () => showBar($("ledbar").hidden);
 // ---------- Start ----------
 
 document.querySelectorAll(".panel").forEach(constellate);
+skyChart($("sky"));
+applyIcons();
+
+// Font trial: ?font=doto, kalam, fredoka, major, marker (or ?font=doto,kalam
+// for title,headings). Remembered until changed.
+const FONTS = {
+  marker: ["Marker", "fonts/PermanentMarker-Regular.ttf", ""],
+  doto: ["Doto", "fonts/try/DotoROND-wght.ttf", "font-weight:900;font-variation-settings:'ROND' 100"],
+  kalam: ["Kalam", "fonts/try/Kalam-Bold.ttf", ""],
+  fredoka: ["Fredoka", "fonts/try/Fredokawdth-wght.ttf", "font-weight:600"],
+  major: ["Major Mono", "fonts/try/MajorMonoDisplay-Regular.ttf", ""],
+};
+const fontParam = new URLSearchParams(location.search).get("font") ?? saved.get("font", null);
+if (fontParam) {
+  saved.set("font", fontParam);
+  const [title, heads = title] = fontParam.split(",").map((f) => FONTS[f] ?? FONTS.marker);
+  const face = ([name, url]) => `@font-face { font-family: "${name}"; src: url(${url}); }`;
+  document.head.append(el("style", { textContent: `${face(title)} ${face(heads)}
+    .brand { font-family: "${title[0]}", var(--hand); ${title[2]} }
+    h2, .tabs [data-src], .drop .big, button.primary { font-family: "${heads[0]}", var(--hand); ${heads[2]} }` }));
+}
 
 $("ledCount").value = prefs.leds;
 $("rpm").value = prefs.rpm;

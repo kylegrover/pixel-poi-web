@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg id="sky" class="sky-chart" aria-hidden="true"></svg>
 <div class="barwrap">
   <canvas id="ledbar" class="ledbar" aria-hidden="true" hidden></canvas>
   <button id="barToggle" class="bar-toggle" aria-controls="ledbar" aria-expanded="false" title="Show the pattern as an LED strip">
@@ -20,8 +21,8 @@
 <header class="topbar">
   <h1 class="brand">Pixel Poi <small>pattern studio</small></h1>
   <div id="devices" class="devices"></div>
-  <button id="connect" class="primary">Connect</button>
-  <button id="connectAll" class="ghost" title="Poi not in the list? Show every Bluetooth device">all devices</button>
+  <button id="connect" class="primary" data-icon="connect"><span>Connect</span></button>
+  <button id="connectAll" class="ghost" data-icon="list" title="Poi not in the list? Show every Bluetooth device">all devices</button>
   <button id="status" class="status" title="Show log"></button>
   <button id="openSettings" class="icon" title="Settings" aria-label="Settings">
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="10" r="2"/><circle cx="10" cy="10" r="2"/><circle cx="16" cy="10" r="2"/></g></svg>
@@ -37,10 +38,10 @@
     </header>
     <div id="grid" class="grid" aria-label="Pattern slots"></div>
     <div class="row">
-      <button id="cycleBank" class="ghost">cycle bank</button>
-      <button id="cycleAll" class="ghost">cycle all</button>
+      <button id="cycleBank" class="ghost" data-icon="cycle">cycle bank</button>
+      <button id="cycleAll" class="ghost" data-icon="cycle">cycle all</button>
       <span class="spacer"></span>
-      <button id="editSlot" class="ghost" hidden>edit</button>
+      <button id="editSlot" class="ghost" data-icon="edit" hidden>edit</button>
     </div>
 
     <label class="meter">
@@ -71,7 +72,7 @@
       <button data-src="code">Code</button>
       <button data-src="image">Image</button>
       <span class="spacer"></span>
-      <button id="genSurprise" class="ghost" title="Random algorithm, palette and settings">surprise me</button>
+      <button id="genSurprise" class="ghost" data-icon="spark" title="Random algorithm, palette and settings">surprise me</button>
     </nav>
 
     <div id="sources">
@@ -89,13 +90,13 @@
         <div id="genParams" class="params"></div>
         <div class="row fine">
           <span id="seedCtl" class="row"><label>seed <input type="number" id="genSeed" min="1" max="99999" value="1"></label>
-            <button id="genReseed" class="ghost" title="New random variation">reroll</button></span>
+            <button id="genReseed" class="ghost" data-icon="dice" title="New random variation">reroll</button></span>
           <label id="framesCtl">frames <input type="number" id="genFrames" min="2" max="1600" value="120"></label>
           <label><input type="checkbox" id="genMirror"> mirror</label>
           <label><input type="checkbox" id="genReverse"> flip</label>
           <span class="spacer"></span>
-          <button id="genCopy" class="ghost" title="Copy these settings as text">copy</button>
-          <button id="genPaste" class="ghost" title="Paste settings">paste</button>
+          <button id="genCopy" class="ghost" data-icon="copy" title="Copy these settings as text">copy</button>
+          <button id="genPaste" class="ghost" data-icon="paste" title="Paste settings">paste</button>
         </div>
       </div>
 
@@ -104,7 +105,7 @@
           <select id="formulaPick" aria-label="Examples"></select>
           <label class="fine">frames <input type="number" id="formulaFrames" min="2" max="1600" value="120"></label>
           <span class="spacer"></span>
-          <button id="formulaHelp" class="ghost">reference</button>
+          <button id="formulaHelp" class="ghost" data-icon="book">reference</button>
         </div>
         <div class="note" id="formulaDoc" hidden>
           Runs per LED per frame and returns <code>[r, g, b]</code> (0–255).
@@ -131,7 +132,7 @@
         <input type="checkbox" id="live"><span></span> live
       </label>
       <span class="spacer"></span>
-      <button id="upload" class="primary send">Send</button>
+      <button id="upload" class="primary send" data-icon="send"><span>Send</span></button>
     </footer>
   </section>
 </main>
