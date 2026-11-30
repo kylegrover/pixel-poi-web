@@ -53,33 +53,54 @@ function fit(canvas) {
   return true;
 }
 
-// The pattern repeated to `rows` LEDs and `cols` frames.
-function tiled(image, rows, cols = image.width) {
-  const tile = new OffscreenCanvas(image.width, image.height);
-  tile.getContext("2d").putImageData(image, 0, 0);
-  const out = new OffscreenCanvas(cols, rows);
-  const ctx = out.getContext("2d");
-  for (let x = 0; x < cols; x += image.width) {
-    for (let y = 0; y < rows; y += image.height) ctx.drawImage(tile, x, y);
+// A light-trail photo of the pattern, computed per output pixel: each LED is
+// a soft streak with dark gaps between neighbours, and each pixel column
+// averages the frames it covers, so nothing looks blocky at any zoom.
+function trails(image, rows, cols, w, h) {
+  const tl = new Timeline(image, rows);
+  const out = new ImageData(w, h);
+  const px = out.data;
+  const colors = new Float32Array(rows * 3);
+  // Vertical profile: the two nearest LEDs and their weight for each pixel
+  // row. Narrow LEDs widen into each other rather than alias.
+  const pitch = h / rows;
+  const sigma = Math.max(0.3, 0.55 / pitch); // in LEDs
+  const falloff = (d) => Math.exp(-(d * d) / (2 * sigma * sigma));
+  const prof = new Float32Array(h * 4);
+  for (let y = 0; y < h; y++) {
+    const u = (y + 0.5) / pitch - 0.5;
+    const l0 = Math.max(0, Math.min(rows - 1, Math.floor(u)));
+    const l1 = Math.min(rows - 1, l0 + 1);
+    prof.set([l0 * 3, falloff(u - l0), l1 * 3, l1 === l0 ? 0 : falloff(l1 - u)], y * 4);
+  }
+  // Each column averages at least one frame's worth of time, centred on it,
+  // so frame changes blend over about a frame instead of a hard step (a
+  // camera's shutter does the same as the poi sweeps).
+  const step = cols / w, span = Math.max(step, 1);
+  for (let x = 0; x < w; x++) {
+    tl.average(colors, (x + 0.5) * step - span / 2 + cols, span);
+    for (let y = 0, i = x * 4; y < h; y++, i += w * 4) {
+      const [a, wa, b, wb] = prof.subarray(y * 4, y * 4 + 4);
+      px[i] = colors[a] * wa + colors[b] * wb;
+      px[i + 1] = colors[a + 1] * wa + colors[b + 1] * wb;
+      px[i + 2] = colors[a + 2] * wa + colors[b + 2] * wb;
+      px[i + 3] = 255;
+    }
   }
   return out;
 }
 
-// Each LED drawn as a glowing horizontal trail over time, with dark gaps
-// between neighbours: what a camera sees when the poi sweeps past.
-function paintTrails(ctx, src, w, h, rows) {
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, w, h);
-  ctx.imageSmoothingEnabled = false;
-  const rh = h / rows;
+// Draw a frame of light with a soft glow around bright areas.
+function withGlow(ctx, image, radius) {
+  const src = new OffscreenCanvas(image.width, image.height);
+  src.getContext("2d").putImageData(image, 0, 0);
+  ctx.drawImage(src, 0, 0);
   ctx.save();
-  ctx.filter = `blur(${Math.max(1.5, rh * 0.7)}px)`;
-  ctx.globalAlpha = 0.75;
-  ctx.drawImage(src, 0, 0, w, h);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = 0.45;
+  ctx.filter = `blur(${radius.toFixed(1)}px)`;
+  ctx.drawImage(src, 0, 0);
   ctx.restore();
-  const gap = rh >= 4 ? rh * 0.3 : 0;
-  if (!gap) return ctx.drawImage(src, 0, 0, w, h);
-  for (let y = 0; y < rows; y++) ctx.drawImage(src, 0, y, src.width, 1, 0, y * rh + gap / 2, w, rh - gap);
 }
 
 // Strip preview: whole loops side by side, ticked where each loop starts.
@@ -89,12 +110,11 @@ export function drawStrip(canvas, image, rows) {
   const ctx = canvas.getContext("2d");
   if (!image) return ctx.clearRect(0, 0, w, h);
   const loops = Math.max(1, Math.ceil(((w / h) * rows * 1.2) / image.width));
-  const cols = image.width * loops;
-  paintTrails(ctx, tiled(image, rows, cols), w, h, rows);
+  withGlow(ctx, trails(image, rows, image.width * loops, w, h), Math.max(1.5, (h / rows) * 0.6));
   const d = devicePixelRatio || 1;
   ctx.fillStyle = "rgb(255 255 255 / 0.4)";
   for (let k = 1; k < loops; k++) {
-    const x = Math.round((k * image.width * w) / cols);
+    const x = Math.round((k * w) / loops);
     ctx.fillRect(x, 0, d, 4 * d);
     ctx.fillRect(x, h - 4 * d, d, 4 * d);
   }
@@ -105,7 +125,7 @@ export function thumbnail(image, rows, w = 96, h = 48) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  paintTrails(c.getContext("2d"), tiled(image, rows), w, h, rows);
+  withGlow(c.getContext("2d"), trails(image, rows, image.width, w, h), 1.5);
   return c.toDataURL();
 }
 
@@ -118,7 +138,7 @@ export class Player {
   #pos = 0; // frames into the loop
   #angle = 0;
   #last = performance.now();
-  #exposure = null; // ImageData the spinner fades and draws into
+  #exposure = null; // { light: float RGB buffer, image, buf } for the spinner
   #bar = null; // { pixels: 1-row canvas, mask: canvas with LED-shaped holes }
 
   constructor(spin, bar, settings) {
@@ -146,45 +166,70 @@ export class Player {
     if (this.#timeline) this.#pos = (start + span) % this.#timeline.w;
   };
 
+  // The exposure is a float buffer of light: each refresh it fades (about
+  // 70% per revolution, so the whole circle stays visible) and the LEDs are
+  // stamped along the arc they swept, as soft anti-aliased dots.
   #drawSpin(start, span, dt, rpm) {
     const canvas = this.spin;
     if (fit(canvas) || !this.#exposure) {
-      this.#exposure = new ImageData(canvas.width, canvas.height);
-      for (let i = 3; i < this.#exposure.data.length; i += 4) this.#exposure.data[i] = 255;
+      const { width: w, height: h } = canvas;
+      this.#exposure = { light: new Float32Array(w * h * 3), image: new ImageData(w, h), buf: new OffscreenCanvas(w, h) };
     }
     const size = canvas.width;
-    const d = this.#exposure.data;
-    // Fade old light; the -0.5 lets dim trails reach black despite rounding.
-    const k = 0.88 ** (dt * 60);
-    for (let i = 0; i < d.length; i += 4) {
-      d[i] = d[i] * k - 0.5;
-      d[i + 1] = d[i + 1] * k - 0.5;
-      d[i + 2] = d[i + 2] * k - 0.5;
-    }
+    const { light, image, buf } = this.#exposure;
+    const keep = 0.3 ** ((dt * rpm) / 60);
+    for (let i = 0; i < light.length; i++) light[i] *= keep;
     const tl = this.#timeline;
     if (tl) {
       const n = this.#leds, c = this.#colors;
-      const steps = Math.max(1, Math.min(48, Math.ceil(span)));
-      const center = size / 2, inner = size * 0.11, outer = size * 0.48;
-      const dot = Math.max(1, Math.min(Math.round(size * 0.025), Math.round((size * 0.3) / n)));
+      const center = size / 2, inner = size * 0.11, outer = size * 0.47;
+      const dotR = Math.max(0.8, Math.min(size * 0.02, ((outer - inner) / n) * 0.38));
+      const turn = (rpm / 60) * Math.PI * 2 * dt;
+      // Enough steps that dots overlap along the outer edge, and every frame is seen.
+      const steps = Math.max(1, Math.min(160, Math.ceil(Math.max((outer * turn) / (dotR * 0.8), span))));
       for (let s = 0; s < steps; s++) {
         tl.average(c, start + (span * s) / steps, span / steps);
-        this.#angle += ((rpm / 60) * Math.PI * 2 * dt) / steps;
+        this.#angle += turn / steps;
         const cos = Math.cos(this.#angle), sin = Math.sin(this.#angle);
         for (let led = 0; led < n; led++) {
           const r = inner + ((outer - inner) * (led + 0.5)) / n;
-          const px = Math.round(center + cos * r - dot / 2), py = Math.round(center + sin * r - dot / 2);
-          for (let y = py; y < py + dot; y++) {
-            for (let x = px, i = (y * size + px) * 4; x < px + dot; x++, i += 4) {
-              if (d[i] < c[led * 3]) d[i] = c[led * 3];
-              if (d[i + 1] < c[led * 3 + 1]) d[i + 1] = c[led * 3 + 1];
-              if (d[i + 2] < c[led * 3 + 2]) d[i + 2] = c[led * 3 + 2];
-            }
-          }
+          this.#stamp(light, size, center + cos * r, center + sin * r, dotR, c[led * 3], c[led * 3 + 1], c[led * 3 + 2]);
         }
       }
     }
-    canvas.getContext("2d").putImageData(this.#exposure, 0, 0);
+    const px = image.data;
+    for (let i = 0, j = 0; i < light.length; i += 3, j += 4) {
+      px[j] = light[i];
+      px[j + 1] = light[i + 1];
+      px[j + 2] = light[i + 2];
+      px[j + 3] = 255;
+    }
+    buf.getContext("2d").putImageData(image, 0, 0);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(buf, 0, 0);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.4;
+    ctx.filter = `blur(${(size / 120).toFixed(1)}px)`;
+    ctx.drawImage(buf, 0, 0);
+    ctx.restore();
+  }
+
+  // A soft dot: full color inside radius r, fading over one pixel at the edge.
+  // Brightest light wins, like overexposed film.
+  #stamp(light, size, cx, cy, r, red, green, blue) {
+    const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(size - 1, Math.ceil(cx + r + 1));
+    const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(size - 1, Math.ceil(cy + r + 1));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const k = Math.min(1, r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+        if (k <= 0) continue;
+        const i = (y * size + x) * 3;
+        if (light[i] < red * k) light[i] = red * k;
+        if (light[i + 1] < green * k) light[i + 1] = green * k;
+        if (light[i + 2] < blue * k) light[i + 2] = blue * k;
+      }
+    }
   }
 
   // The LED colors go into a 1-pixel-high canvas, stretched with smoothing so
